@@ -1,0 +1,118 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: umstieg-backend
+  namespace: umstieg
+  labels:
+    app.kubernetes.io/name: umstieg-backend
+    app.kubernetes.io/part-of: umstieg
+spec:
+  serviceName: umstieg-backend-headless
+  replicas: 3
+  podManagementPolicy: Parallel
+  updateStrategy:
+    type: RollingUpdate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: umstieg-backend
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: umstieg-backend
+        app.kubernetes.io/part-of: umstieg
+    spec:
+      terminationGracePeriodSeconds: 30
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchLabels:
+                    app.kubernetes.io/name: umstieg-backend
+                topologyKey: kubernetes.io/hostname
+      containers:
+        - name: backend
+          image: umstieg-backend:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+            - name: quorium
+              containerPort: 9100
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: umstieg-config
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: UMSTIEG_QUORIUM_ADVERTISE
+              value: "$(POD_IP):9100"
+            - name: UMSTIEG_DATA_DIR
+              value: "/data/quorium"
+          volumeMounts:
+            - name: quorium-data
+              mountPath: /data/quorium
+            - name: datasets
+              mountPath: /data/datasets
+              readOnly: true
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "1Gi"
+            limits:
+              cpu: "2"
+              memory: "3Gi"
+          startupProbe:
+            httpGet:
+              path: /api/v1/health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /api/v1/health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 3
+      volumes:
+        - name: datasets
+          persistentVolumeClaim:
+            claimName: umstieg-datasets
+            readOnly: true
+  volumeClaimTemplates:
+    - metadata:
+        name: quorium-data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 5Gi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: umstieg-backend-pdb
+  namespace: umstieg
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: umstieg-backend

@@ -1,0 +1,22 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: umstieg-config
+  namespace: umstieg
+data:
+  UMSTIEG_HTTP_BIND: "0.0.0.0:8080"
+  UMSTIEG_QUORIUM_BIND: "0.0.0.0:9100"
+  UMSTIEG_K8S_SERVICE: "umstieg-backend-headless"
+  UMSTIEG_K8S_NAMESPACE: "umstieg"
+  UMSTIEG_REPLICAS: "3"
+  UMSTIEG_SHARDS: "4"
+  UMSTIEG_SINGLE_NODE: "false"
+  UMSTIEG_DATACENTER: "ch-k8s-1"
+  UMSTIEG_HUBS: "512"
+  UMSTIEG_CACHE_CAPACITY: "65536"
+  UMSTIEG_CACHE_TTL_SECS: "600"
+  UMSTIEG_ENABLE_L2_CACHE: "true"
+  UMSTIEG_SYNC_POLL_SECS: "5"
+  UMSTIEG_CLEAN_DIR: "/data/datasets/current/clean"
+  UMSTIEG_SNAPSHOT_DIR: "/data/datasets/current"
+  BACKEND_UPSTREAM: "http://umstieg-backend:8080"

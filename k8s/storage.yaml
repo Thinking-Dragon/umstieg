@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: umstieg-datasets
+  namespace: umstieg
+  labels:
+    app.kubernetes.io/part-of: umstieg
+spec:
+  accessModes:
+    - ReadWriteMany
+  resources:
+    requests:
+      storage: 10Gi

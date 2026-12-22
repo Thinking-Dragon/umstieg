@@ -1,0 +1,40 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: umstieg-backend-headless
+  namespace: umstieg
+  labels:
+    app.kubernetes.io/name: umstieg-backend
+    app.kubernetes.io/part-of: umstieg
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    app.kubernetes.io/name: umstieg-backend
+  ports:
+    - name: quorium
+      port: 9100
+      targetPort: 9100
+      protocol: TCP
+    - name: http
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: umstieg-backend
+  namespace: umstieg
+  labels:
+    app.kubernetes.io/name: umstieg-backend
+    app.kubernetes.io/part-of: umstieg
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: umstieg-backend
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
