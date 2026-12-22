@@ -38,6 +38,7 @@
 ### Prerequisites
 
 - **Node.js** 22+ and **npm**
+- **Rust** 1.88+ and **Cargo** *(for the HA routing backend)*
 - **Python** 3.12+ *(optional — only needed to re-run the dataset cleaning scripts)*
 
 ### 1. Clone the repository
@@ -47,7 +48,7 @@ git clone https://github.com/Thinking-Dragon/umstieg.git
 cd umstieg
 ```
 
-### 2. Install dependencies and start the web app
+### 2. Run the Angular web app
 
 A prebuilt Swiss station index (`web/public/data/locations.json`) is included in the repository so the frontend works immediately without downloading raw transit feeds.
 
@@ -59,7 +60,45 @@ npm start
 
 Open `http://localhost:4200` in your browser. Allow location access when prompted to default the origin to your current position, or type any Swiss station (such as `Zürich HB` and `Genève`) to explore multimodal trips.
 
-### 3. Build for production
+### 3. Build and run the HA Rust routing backend
+
+The backend in `backend/` embeds `quorium` for Raft clustering and replicated state, loads the normalized Swiss timetable with memory-mapped CSV parsing and binary snapshots, precomputes a 512-hub Scalable Transfer Pattern index, caches queries across a 64-shard L1 cache + `quorium` L2 store, and exposes the HTTP API via Axum.
+
+```bash
+cd backend
+cargo run --release -- \
+  --http-bind 0.0.0.0:8080 \
+  --quorium-bind 127.0.0.1:9100 \
+  --clean-dir ../datasets/clean \
+  --single-node true
+```
+
+To run a 3-node HA cluster, pass `--single-node false --replicas 3 --peers <addr1>,<addr2>,<addr3>` with distinct `--quorium-bind`, `--http-bind`, and `--data-dir` per node.
+
+#### HTTP API Endpoints
+
+- `POST /api/v1/routes` — Multimodal geo-routing (`RouteQueryRequest` -> `RouteQueryResponse`)
+- `GET /api/v1/stations/search?q=<query>&limit=<n>` — Ranked station search
+- `GET /api/v1/health` — Node health, Raft leader/membership, dataset counts, and cache stats
+- `GET /api/v1/cluster/state` — Replicated `ClusterMetadata`
+- `POST /api/v1/cluster/invalidate` — Replicate a `cache_epoch` invalidation across the cluster
+- `POST /api/v1/cluster/delays` — Replicate live trip delay/cancellation overlays
+
+#### Benchmarks & Tests
+
+```bash
+cd backend
+cargo test --release --test cluster_and_api_test
+cargo run --release --bin bench_routing
+```
+
+Measured on the full Swiss dataset (37,236 stations, 1.26M trips, 20.4M stop times):
+- **Uncached Transfer Pattern routing (1T)**: `p50 = 45 µs`, `p99 = 175 µs`, `17,872 QPS`
+- **Uncached parallel routing (4 threads)**: `p50 = 54 µs`, `45,732 QPS`
+- **L1 sharded cache**: `p50 = 155 ns`, `4.62M QPS`
+- **Live HTTP `POST /api/v1/routes`**: `p50 = 240 µs`, `p99 = 703 µs`
+
+### 4. Build the frontend for production
 
 ```bash
 cd web
@@ -67,10 +106,6 @@ npm run build
 ```
 
 Production bundles are written to `web/dist/umstieg-web`.
-
-### 4. Connecting a routing backend
-
-By default, `RoutingService` (`web/src/app/services/routing.service.ts`) returns realistic mock multimodal itineraries so the UI can be developed and tested standalone. To connect a live routing engine implementing `POST /api/v1/routes`, set `useMockBackend = false` in `web/src/app/services/routing.service.ts` and configure a proxy or CORS for `apiEndpoint`.
 
 ### 5. Rebuilding the clean transit dataset (optional)
 
@@ -87,6 +122,17 @@ Clean outputs are written to `./datasets/clean` and `web/public/data/locations.j
 
 ```text
 .
+├── backend/                  # HA Rust routing backend (quorium + Transfer Patterns + Axum)
+│   ├── src/
+│   │   ├── api.rs            # Axum HTTP API
+│   │   ├── cache.rs          # 64-shard L1 cache + quorium L2 replication
+│   │   ├── cluster.rs        # Quorium Raft cluster & replicated state entities
+│   │   ├── engine.rs         # Unified routing engine facade
+│   │   ├── loader.rs         # Memory-mapped CSV loader + binary snapshot cache
+│   │   ├── model.rs          # CSR transit graph, GeoGrid, and API DTOs
+│   │   ├── transfer_patterns.rs # 512-hub Scalable Transfer Pattern engine
+│   │   └── bin/bench_routing.rs # Full Swiss dataset performance benchmark
+│   └── tests/                # 3-node Quorium HA cluster & HTTP API integration test
 ├── docs/screenshots/         # Application screenshots
 ├── scripts/
 │   ├── clean_datasets.py     # Normalizes raw GTFS / GBFS feeds for transfer-pattern routing
