@@ -10,9 +10,7 @@ use tracing_subscriber::EnvFilter;
 use umstieg_backend::api::build_router;
 use umstieg_backend::cache::RouteCache;
 use umstieg_backend::cluster::{ClusterConfig, ClusterNode};
-use umstieg_backend::engine::RoutingEngine;
-use umstieg_backend::loader::load_or_build_network;
-use umstieg_backend::transfer_patterns::TransferPatternIndex;
+use umstieg_backend::engine::{RoutingEngine, load_snapshot_bundle};
 
 #[derive(Parser, Debug)]
 #[command(name = "umstieg-backend", version, about = "HA public transit geo-routing server")]
@@ -20,14 +18,20 @@ struct Args {
     #[arg(long, env = "UMSTIEG_HTTP_BIND", default_value = "0.0.0.0:8080")]
     http_bind: SocketAddr,
 
-    #[arg(long, env = "UMSTIEG_QUORIUM_BIND", default_value = "127.0.0.1:9100")]
+    #[arg(long, env = "UMSTIEG_QUORIUM_BIND", default_value = "0.0.0.0:9100")]
     quorium_bind: SocketAddr,
 
     #[arg(long, env = "UMSTIEG_QUORIUM_ADVERTISE")]
-    quorium_advertise: Option<SocketAddr>,
+    quorium_advertise: Option<String>,
 
     #[arg(long, env = "UMSTIEG_PEERS", value_delimiter = ',')]
     peers: Vec<SocketAddr>,
+
+    #[arg(long, env = "UMSTIEG_K8S_SERVICE")]
+    k8s_service: Option<String>,
+
+    #[arg(long, env = "UMSTIEG_K8S_NAMESPACE")]
+    k8s_namespace: Option<String>,
 
     #[arg(long, env = "UMSTIEG_DATA_DIR", default_value = "./data/quorium-node")]
     data_dir: PathBuf,
@@ -37,6 +41,9 @@ struct Args {
 
     #[arg(long, env = "UMSTIEG_SNAPSHOT_DIR", default_value = "../datasets/clean")]
     snapshot_dir: PathBuf,
+
+    #[arg(long, env = "UMSTIEG_DATASET_VERSION")]
+    dataset_version: Option<String>,
 
     #[arg(long, env = "UMSTIEG_HUBS", default_value_t = 512)]
     hubs: usize,
@@ -61,6 +68,23 @@ struct Args {
 
     #[arg(long, env = "UMSTIEG_ENABLE_L2_CACHE", default_value_t = true)]
     enable_l2_cache: bool,
+
+    #[arg(long, env = "UMSTIEG_SYNC_POLL_SECS", default_value_t = 5)]
+    sync_poll_secs: u64,
+
+    #[arg(long, default_value_t = false)]
+    build_snapshot_only: bool,
+}
+
+async fn resolve_advertise(raw: Option<&str>) -> Option<SocketAddr> {
+    let s = raw?.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if let Ok(addr) = s.parse::<SocketAddr>() {
+        return Some(addr);
+    }
+    tokio::net::lookup_host(s).await.ok()?.next()
 }
 
 #[tokio::main]
@@ -74,36 +98,31 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
 
     let t0 = Instant::now();
-    let net_snap = args.snapshot_dir.join("umstieg_network.bin");
-    let network = Arc::new(
-        load_or_build_network(&args.clean_dir, Some(&net_snap))
-            .map_err(|e| format!("failed to load transit network: {e}"))?,
-    );
-    let load_ms = t0.elapsed().as_millis();
-
-    let t1 = Instant::now();
-    let tp_snap = args.snapshot_dir.join(format!("umstieg_tp_{}.bin", args.hubs));
-    let tp_index = Arc::new(
-        TransferPatternIndex::load_or_build(&network, args.hubs, Some(&tp_snap))
-            .map_err(|e| format!("failed to build transfer patterns: {e}"))?,
-    );
-    let tp_ms = t1.elapsed().as_millis();
+    let (network, tp_index) = load_snapshot_bundle(&args.clean_dir, &args.snapshot_dir, args.hubs)
+        .map_err(|e| format!("failed to load transit bundle: {e}"))?;
+    let total_load_ms = t0.elapsed().as_millis();
 
     tracing::info!(
         stations = network.stations.len(),
         patterns = network.patterns.len(),
         trips = network.pattern_trips.len(),
         hubs = tp_index.num_hubs,
-        load_ms,
-        tp_ms,
+        total_load_ms,
         "transit graph and transfer patterns ready"
     );
 
+    if args.build_snapshot_only {
+        return Ok(());
+    }
+
+    let advertise = resolve_advertise(args.quorium_advertise.as_deref()).await;
     let cluster = ClusterNode::start(ClusterConfig {
         data_dir: args.data_dir,
         bind: args.quorium_bind,
-        advertise: args.quorium_advertise,
+        advertise,
         peers: args.peers,
+        k8s_service: args.k8s_service,
+        k8s_namespace: args.k8s_namespace,
         replicas: args.replicas,
         shards: args.shards,
         single_node: args.single_node,
@@ -112,14 +131,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .await
     .map_err(|e| format!("cluster startup failed: {e}"))?;
 
-    let dataset_version = format!(
-        "ch-{}-{}",
-        network.epoch_start_date,
-        network.pattern_trips.len()
-    );
+    let dataset_version = args.dataset_version.unwrap_or_else(|| {
+        format!(
+            "ch-{}-{}",
+            network.epoch_start_date,
+            network.pattern_trips.len()
+        )
+    });
+
     let _ = cluster
         .publish_dataset_metadata(
-            dataset_version,
+            dataset_version.clone(),
+            args.clean_dir.to_string_lossy().into_owned(),
+            args.snapshot_dir.to_string_lossy().into_owned(),
             network.stations.len() as u32,
             network.pattern_trips.len() as u32,
             tp_index.num_hubs as u32,
@@ -131,13 +155,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Duration::from_secs(args.cache_ttl_secs),
     ));
 
-    let engine = Arc::new(RoutingEngine::new(
-        network,
-        tp_index,
+    let engine = Arc::new(RoutingEngine::with_version(
+        dataset_version,
+        args.clean_dir,
+        args.snapshot_dir,
+        Arc::new(network),
+        Arc::new(tp_index),
         cache,
         cluster.clone(),
         args.enable_l2_cache,
+        args.hubs,
     ));
+
+    let sync_handle = RoutingEngine::spawn_cluster_sync_watcher(
+        engine.clone(),
+        Duration::from_secs(args.sync_poll_secs.max(1)),
+    );
 
     let router = build_router(engine);
     let listener = TcpListener::bind(args.http_bind).await?;
@@ -149,6 +182,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .await?;
 
+    sync_handle.abort();
     cluster.shutdown().await;
     Ok(())
 }

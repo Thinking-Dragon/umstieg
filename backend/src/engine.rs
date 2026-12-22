@@ -1,13 +1,16 @@
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use chrono::Utc;
+use parking_lot::RwLock;
 use rustc_hash::FxHashMap;
 use serde::Serialize;
 
 use crate::cache::{RouteCache, RouteCacheKey};
 use crate::cluster::ClusterNode;
+use crate::loader::load_or_build_network;
 use crate::model::{Itinerary, RouteQueryRequest, TransitNetwork};
 use crate::transfer_patterns::{RealtimeTripDelay, TransferPatternIndex};
 
@@ -26,14 +29,35 @@ pub struct RouteExecution {
     pub compute_us: u64,
 }
 
-pub struct RoutingEngine {
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DatasetReloadResult {
+    pub dataset_version: String,
+    pub cache_epoch: u64,
+    pub stations: usize,
+    pub patterns: usize,
+    pub trips: usize,
+    pub hubs: usize,
+    pub reload_ms: u64,
+}
+
+pub struct TransitSnapshot {
+    pub version: String,
+    pub clean_dir: PathBuf,
+    pub snapshot_dir: PathBuf,
     pub network: Arc<TransitNetwork>,
     pub tp_index: Arc<TransferPatternIndex>,
+}
+
+pub struct RoutingEngine {
+    active: RwLock<Arc<TransitSnapshot>>,
     pub cache: Arc<RouteCache>,
     pub cluster: ClusterNode,
     pub enable_l2_cache: bool,
+    pub default_hubs: usize,
     node_id: u64,
     query_seq: AtomicU64,
+    reloading: AtomicBool,
 }
 
 impl RoutingEngine {
@@ -44,16 +68,56 @@ impl RoutingEngine {
         cluster: ClusterNode,
         enable_l2_cache: bool,
     ) -> Self {
-        let node_id = cluster.raw().status().id;
-        Self {
+        let version = format!("ch-{}-{}", network.epoch_start_date, network.pattern_trips.len());
+        let hubs = tp_index.num_hubs.max(1);
+        Self::with_version(
+            version,
+            PathBuf::new(),
+            PathBuf::new(),
             network,
             tp_index,
             cache,
             cluster,
             enable_l2_cache,
+            hubs,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn with_version(
+        version: String,
+        clean_dir: PathBuf,
+        snapshot_dir: PathBuf,
+        network: Arc<TransitNetwork>,
+        tp_index: Arc<TransferPatternIndex>,
+        cache: Arc<RouteCache>,
+        cluster: ClusterNode,
+        enable_l2_cache: bool,
+        default_hubs: usize,
+    ) -> Self {
+        let node_id = cluster.raw().status().id;
+        let snap = Arc::new(TransitSnapshot {
+            version,
+            clean_dir,
+            snapshot_dir,
+            network,
+            tp_index,
+        });
+        Self {
+            active: RwLock::new(snap),
+            cache,
+            cluster,
+            enable_l2_cache,
+            default_hubs,
             node_id,
             query_seq: AtomicU64::new(1),
+            reloading: AtomicBool::new(false),
         }
+    }
+
+    #[inline(always)]
+    pub fn active_snapshot(&self) -> Arc<TransitSnapshot> {
+        self.active.read().clone()
     }
 
     pub fn compute_uncached(
@@ -61,7 +125,8 @@ impl RoutingEngine {
         req: &RouteQueryRequest,
         rt_delays: &FxHashMap<u32, RealtimeTripDelay>,
     ) -> Vec<Itinerary> {
-        self.tp_index.route(&self.network, req, rt_delays)
+        let snap = self.active_snapshot();
+        snap.tp_index.route(&snap.network, req, rt_delays)
     }
 
     pub async fn query(&self, req: &RouteQueryRequest) -> RouteExecution {
@@ -87,10 +152,11 @@ impl RoutingEngine {
             };
         }
 
+        let snap = self.active_snapshot();
         let rt_handle = self.cluster.rt_overlays_handle();
         let itineraries = {
             let guard = rt_handle.read();
-            self.tp_index.route(&self.network, req, &guard)
+            snap.tp_index.route(&snap.network, req, &guard)
         };
         let arc_it = Arc::new(itineraries);
         self.cache.put_l1(key.clone(), arc_it.clone());
@@ -112,9 +178,156 @@ impl RoutingEngine {
         }
     }
 
+    pub async fn reload_local(
+        &self,
+        dataset_version: String,
+        clean_dir: PathBuf,
+        snapshot_dir: PathBuf,
+        hubs: usize,
+    ) -> Result<DatasetReloadResult, String> {
+        if self
+            .reloading
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return Err("dataset reload already in progress".to_string());
+        }
+
+        let t0 = Instant::now();
+        let c_dir = clean_dir.clone();
+        let s_dir = snapshot_dir.clone();
+        let loaded = tokio::task::spawn_blocking(move || load_snapshot_bundle(&c_dir, &s_dir, hubs))
+            .await
+            .map_err(|e| format!("reload task panicked: {e}"))?;
+
+        self.reloading.store(false, Ordering::Release);
+        let (network, tp_index) = loaded?;
+
+        let stations = network.stations.len();
+        let patterns = network.patterns.len();
+        let trips = network.pattern_trips.len();
+        let actual_hubs = tp_index.num_hubs;
+
+        let new_snap = Arc::new(TransitSnapshot {
+            version: dataset_version.clone(),
+            clean_dir,
+            snapshot_dir,
+            network: Arc::new(network),
+            tp_index: Arc::new(tp_index),
+        });
+        *self.active.write() = new_snap;
+
+        Ok(DatasetReloadResult {
+            dataset_version,
+            cache_epoch: self.cluster.cache_epoch(),
+            stations,
+            patterns,
+            trips,
+            hubs: actual_hubs,
+            reload_ms: t0.elapsed().as_millis() as u64,
+        })
+    }
+
+    pub async fn trigger_cluster_reload(
+        &self,
+        dataset_version: String,
+        clean_dir: PathBuf,
+        snapshot_dir: PathBuf,
+        hubs: usize,
+    ) -> Result<DatasetReloadResult, String> {
+        let mut res = self
+            .reload_local(
+                dataset_version.clone(),
+                clean_dir.clone(),
+                snapshot_dir.clone(),
+                hubs,
+            )
+            .await?;
+
+        let meta = self
+            .cluster
+            .publish_dataset_metadata(
+                dataset_version,
+                clean_dir.to_string_lossy().into_owned(),
+                snapshot_dir.to_string_lossy().into_owned(),
+                res.stations as u32,
+                res.trips as u32,
+                res.hubs as u32,
+            )
+            .await?;
+        res.cache_epoch = meta.cache_epoch;
+        Ok(res)
+    }
+
+    pub fn spawn_cluster_sync_watcher(
+        engine: Arc<RoutingEngine>,
+        poll_interval: Duration,
+    ) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(poll_interval).await;
+                if let Ok(meta) = engine.cluster.get_metadata().await {
+                    let current = engine.active_snapshot();
+                    if !meta.dataset_version.is_empty()
+                        && meta.dataset_version != current.version
+                        && (!meta.snapshot_dir.is_empty() || !meta.clean_dir.is_empty())
+                    {
+                        let s_dir = if meta.snapshot_dir.is_empty() {
+                            current.snapshot_dir.clone()
+                        } else {
+                            PathBuf::from(&meta.snapshot_dir)
+                        };
+                        let c_dir = if meta.clean_dir.is_empty() {
+                            current.clean_dir.clone()
+                        } else {
+                            PathBuf::from(&meta.clean_dir)
+                        };
+                        let hubs = if meta.hubs_count > 0 {
+                            meta.hubs_count as usize
+                        } else {
+                            engine.default_hubs
+                        };
+                        match engine
+                            .reload_local(meta.dataset_version.clone(), c_dir, s_dir, hubs)
+                            .await
+                        {
+                            Ok(res) => {
+                                tracing::info!(
+                                    version = %res.dataset_version,
+                                    reload_ms = res.reload_ms,
+                                    stations = res.stations,
+                                    "hot-reloaded transit snapshot from cluster state"
+                                );
+                            }
+                            Err(err) => {
+                                tracing::warn!(
+                                    version = %meta.dataset_version,
+                                    error = %err,
+                                    "cluster snapshot sync skipped"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        })
+    }
+
     #[inline(always)]
     fn next_query_id(&self) -> String {
         let seq = self.query_seq.fetch_add(1, Ordering::Relaxed);
         format!("umstieg-{:x}-{seq}", self.node_id)
     }
+}
+
+pub fn load_snapshot_bundle(
+    clean_dir: &Path,
+    snapshot_dir: &Path,
+    hubs: usize,
+) -> Result<(TransitNetwork, TransferPatternIndex), String> {
+    let net_snap = snapshot_dir.join("umstieg_network.bin");
+    let tp_snap = snapshot_dir.join(format!("umstieg_tp_{hubs}.bin"));
+    let network = load_or_build_network(clean_dir, Some(&net_snap))?;
+    let tp_index = TransferPatternIndex::load_or_build(&network, hubs, Some(&tp_snap))?;
+    Ok((network, tp_index))
 }
