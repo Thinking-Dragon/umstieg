@@ -8,6 +8,7 @@ use umstieg_backend::api::build_router;
 use umstieg_backend::cache::RouteCache;
 use umstieg_backend::cluster::{ClusterConfig, ClusterNode};
 use umstieg_backend::engine::RoutingEngine;
+use umstieg_backend::loader::save_snapshot;
 use umstieg_backend::model::{
     Agency, FootpathEdge, GeoGrid, LinePattern, RouteEndpoint, RouteInfo, RouteQueryRequest,
     RouteQueryResponse, ServiceBitset, Station, StationPatternRef, StopTimePair, TransitNetwork,
@@ -20,8 +21,8 @@ fn free_addr() -> SocketAddr {
     l.local_addr().unwrap()
 }
 
-fn synthetic_network() -> TransitNetwork {
-    let stations = vec![
+fn synthetic_network(extra_station: bool) -> TransitNetwork {
+    let mut stations = vec![
         Station {
             id: 0,
             name: "Zürich HB".to_string(),
@@ -56,6 +57,19 @@ fn synthetic_network() -> TransitNetwork {
             rank: 850,
         },
     ];
+    if extra_station {
+        stations.push(Station {
+            id: 3,
+            name: "Lausanne".to_string(),
+            name_folded: fold_text("Lausanne"),
+            lat: 46.5168,
+            lon: 6.6291,
+            default_min_transfer_s: 180,
+            modes_mask: 2,
+            in_switzerland: true,
+            rank: 800,
+        });
+    }
     let agencies = vec![Agency {
         id: 0,
         name: "SBB CFF FFS".to_string(),
@@ -137,14 +151,17 @@ fn synthetic_network() -> TransitNetwork {
         StopTimePair { arr_s: 42_600, dep_s: 42_600 },
     ];
     let pattern_platforms = vec![1, 2, 1, 2, 2, 1, 2, 1];
-    let station_patterns_offsets = vec![0, 1, 3, 4];
+    let mut station_patterns_offsets = vec![0, 1, 3, 4];
+    if extra_station {
+        station_patterns_offsets.push(4);
+    }
     let station_patterns = vec![
         StationPatternRef { pattern_id: 0, stop_pos: 0 },
         StationPatternRef { pattern_id: 0, stop_pos: 1 },
         StationPatternRef { pattern_id: 1, stop_pos: 0 },
         StationPatternRef { pattern_id: 1, stop_pos: 1 },
     ];
-    let footpaths_offsets = vec![0, 0, 0, 0];
+    let footpaths_offsets = vec![0; stations.len() + 1];
     let footpaths: Vec<FootpathEdge> = Vec::new();
     let station_grid = GeoGrid::build(
         stations.len(),
@@ -152,6 +169,7 @@ fn synthetic_network() -> TransitNetwork {
         0.05,
     );
     let bike_grid = GeoGrid::build(0, |_| (47.0, 8.0), 0.05);
+    let rank_order: Vec<u32> = (0..stations.len() as u32).collect();
 
     TransitNetwork {
         epoch_start_date: "2026-12-13".to_string(),
@@ -173,7 +191,7 @@ fn synthetic_network() -> TransitNetwork {
         shared_bikes: Vec::new(),
         station_grid,
         bike_grid,
-        rank_order: vec![0, 1, 2],
+        rank_order,
     }
 }
 
@@ -182,6 +200,7 @@ async fn three_node_quorium_cluster_and_http_api() {
     let dir1 = tempdir().unwrap();
     let dir2 = tempdir().unwrap();
     let dir3 = tempdir().unwrap();
+    let release_v2_dir = tempdir().unwrap();
 
     let a1 = free_addr();
     let a2 = free_addr();
@@ -194,6 +213,8 @@ async fn three_node_quorium_cluster_and_http_api() {
             bind: a1,
             advertise: Some(a1),
             peers: peers.clone(),
+            k8s_service: None,
+            k8s_namespace: None,
             replicas: 3,
             shards: 2,
             single_node: false,
@@ -204,6 +225,8 @@ async fn three_node_quorium_cluster_and_http_api() {
             bind: a2,
             advertise: Some(a2),
             peers: peers.clone(),
+            k8s_service: None,
+            k8s_namespace: None,
             replicas: 3,
             shards: 2,
             single_node: false,
@@ -214,6 +237,8 @@ async fn three_node_quorium_cluster_and_http_api() {
             bind: a3,
             advertise: Some(a3),
             peers: peers.clone(),
+            k8s_service: None,
+            k8s_namespace: None,
             replicas: 3,
             shards: 2,
             single_node: false,
@@ -230,7 +255,14 @@ async fn three_node_quorium_cluster_and_http_api() {
     assert!(n3.wait_for_leader(Duration::from_secs(15)).await);
 
     let published = n1
-        .publish_dataset_metadata("ch-test-v1".to_string(), 3, 4, 3)
+        .publish_dataset_metadata(
+            "ch-test-v1".to_string(),
+            String::new(),
+            String::new(),
+            3,
+            4,
+            3,
+        )
         .await
         .expect("publish metadata");
     assert_eq!(published.dataset_version, "ch-test-v1");
@@ -245,16 +277,35 @@ async fn three_node_quorium_cluster_and_http_api() {
     let seen_on_n1 = n1.get_metadata().await.expect("read bumped epoch on node 1");
     assert_eq!(seen_on_n1.cache_epoch, new_epoch);
 
-    let net = Arc::new(synthetic_network());
-    let tp = Arc::new(TransferPatternIndex::build(&net, 3));
-    let cache = Arc::new(RouteCache::new(1024, Duration::from_secs(60)));
-    let engine = Arc::new(RoutingEngine::new(
-        net.clone(),
-        tp.clone(),
-        cache.clone(),
+    let net_v1 = Arc::new(synthetic_network(false));
+    let tp_v1 = Arc::new(TransferPatternIndex::build(&net_v1, 3));
+    let engine1 = Arc::new(RoutingEngine::with_version(
+        "ch-test-v1".to_string(),
+        release_v2_dir.path().to_path_buf(),
+        release_v2_dir.path().to_path_buf(),
+        net_v1.clone(),
+        tp_v1.clone(),
+        Arc::new(RouteCache::new(1024, Duration::from_secs(60))),
         n1.clone(),
         true,
+        3,
     ));
+    let engine2 = Arc::new(RoutingEngine::with_version(
+        "ch-test-v1".to_string(),
+        release_v2_dir.path().to_path_buf(),
+        release_v2_dir.path().to_path_buf(),
+        net_v1,
+        tp_v1,
+        Arc::new(RouteCache::new(1024, Duration::from_secs(60))),
+        n2.clone(),
+        true,
+        3,
+    ));
+
+    let watcher2 = RoutingEngine::spawn_cluster_sync_watcher(
+        engine2.clone(),
+        Duration::from_millis(100),
+    );
 
     let req = RouteQueryRequest {
         origin: RouteEndpoint {
@@ -272,15 +323,45 @@ async fn three_node_quorium_cluster_and_http_api() {
         departure_time_iso: "2026-12-22T07:50:00+01:00".to_string(),
     };
 
-    let exec1 = engine.query(&req).await;
+    let exec1 = engine1.query(&req).await;
     assert_eq!(exec1.cache_tier, "MISS");
     assert!(!exec1.response.itineraries.is_empty());
     assert_eq!(exec1.response.itineraries[0].transfers_count, 1);
 
-    let exec2 = engine.query(&req).await;
+    let exec2 = engine1.query(&req).await;
     assert_eq!(exec2.cache_tier, "L1");
 
-    let router = build_router(engine);
+    let net_v2 = synthetic_network(true);
+    let tp_v2 = TransferPatternIndex::build(&net_v2, 3);
+    save_snapshot(&net_v2, &release_v2_dir.path().join("umstieg_network.bin")).unwrap();
+    tp_v2
+        .save_snapshot(&release_v2_dir.path().join("umstieg_tp_3.bin"))
+        .unwrap();
+
+    let reload = engine1
+        .trigger_cluster_reload(
+            "ch-test-v2".to_string(),
+            release_v2_dir.path().to_path_buf(),
+            release_v2_dir.path().to_path_buf(),
+            3,
+        )
+        .await
+        .expect("trigger cluster reload");
+    assert_eq!(reload.dataset_version, "ch-test-v2");
+    assert_eq!(reload.stations, 4);
+
+    let mut synced = false;
+    for _ in 0..30 {
+        if engine2.active_snapshot().version == "ch-test-v2" {
+            synced = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(synced);
+    assert_eq!(engine2.active_snapshot().network.stations.len(), 4);
+
+    let router = build_router(engine1);
     let http_addr = free_addr();
     let listener = tokio::net::TcpListener::bind(http_addr).await.unwrap();
     let server = tokio::spawn(async move {
@@ -306,6 +387,7 @@ async fn three_node_quorium_cluster_and_http_api() {
     assert_eq!(parsed.source, "backend");
     assert!(!parsed.itineraries.is_empty());
 
+    watcher2.abort();
     server.abort();
     n1.shutdown().await;
     n2.shutdown().await;
