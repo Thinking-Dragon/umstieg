@@ -240,6 +240,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         bind: "127.0.0.1:0".parse()?,
         advertise: None,
         peers: Vec::new(),
+        k8s_service: None,
+        k8s_namespace: None,
         replicas: 1,
         shards: 2,
         single_node: true,

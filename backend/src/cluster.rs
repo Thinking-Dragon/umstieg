@@ -17,6 +17,8 @@ pub const GLOBAL_META_KEY: &str = "cluster";
 #[state(key = String, name = "umstieg.ClusterMetadata")]
 pub struct ClusterMetadata {
     pub dataset_version: String,
+    pub clean_dir: String,
+    pub snapshot_dir: String,
     pub cache_epoch: u64,
     pub stations_count: u32,
     pub trips_count: u32,
@@ -30,11 +32,15 @@ impl ClusterMetadata {
         &mut self,
         ctx: &Ctx,
         dataset_version: String,
+        clean_dir: String,
+        snapshot_dir: String,
         stations_count: u32,
         trips_count: u32,
         hubs_count: u32,
     ) -> ClusterMetadata {
         self.dataset_version = dataset_version;
+        self.clean_dir = clean_dir;
+        self.snapshot_dir = snapshot_dir;
         self.stations_count = stations_count;
         self.trips_count = trips_count;
         self.hubs_count = hubs_count;
@@ -119,6 +125,8 @@ pub struct ClusterConfig {
     pub bind: SocketAddr,
     pub advertise: Option<SocketAddr>,
     pub peers: Vec<SocketAddr>,
+    pub k8s_service: Option<String>,
+    pub k8s_namespace: Option<String>,
     pub replicas: usize,
     pub shards: u64,
     pub single_node: bool,
@@ -167,9 +175,18 @@ impl ClusterNode {
         if cfg.single_node {
             builder = builder.single_node_dev_mode();
         } else {
-            builder = builder
-                .replicas(cfg.replicas)
-                .discovery(Discovery::Static(cfg.peers.clone()));
+            let discovery = if let (Some(service), Some(namespace)) =
+                (cfg.k8s_service.clone(), cfg.k8s_namespace.clone())
+            {
+                Discovery::Kubernetes {
+                    service,
+                    namespace,
+                    port: cfg.bind.port(),
+                }
+            } else {
+                Discovery::Static(cfg.peers.clone())
+            };
+            builder = builder.replicas(cfg.replicas).discovery(discovery);
         }
 
         let quorium = builder
@@ -207,6 +224,12 @@ impl ClusterNode {
         self.cache_epoch.load(Ordering::Acquire)
     }
 
+    pub fn sync_cache_epoch(&self, epoch: u64) {
+        if epoch > 0 {
+            self.cache_epoch.fetch_max(epoch, Ordering::AcqRel);
+        }
+    }
+
     pub fn rt_overlays_snapshot(&self) -> FxHashMap<u32, RealtimeTripDelay> {
         self.rt_overlays.read().clone()
     }
@@ -218,6 +241,8 @@ impl ClusterNode {
     pub async fn publish_dataset_metadata(
         &self,
         dataset_version: String,
+        clean_dir: String,
+        snapshot_dir: String,
         stations_count: u32,
         trips_count: u32,
         hubs_count: u32,
@@ -225,10 +250,18 @@ impl ClusterNode {
         let meta = self
             .quorium
             .entity::<ClusterMetadata>(GLOBAL_META_KEY.to_string())
-            .publish_dataset(dataset_version, stations_count, trips_count, hubs_count)
+            .publish_dataset(
+                dataset_version,
+                clean_dir,
+                snapshot_dir,
+                stations_count,
+                trips_count,
+                hubs_count,
+            )
             .await
             .map_err(|e| format!("publish_dataset: {e}"))?;
-        self.cache_epoch.store(meta.cache_epoch.max(1), Ordering::Release);
+        self.cache_epoch
+            .store(meta.cache_epoch.max(1), Ordering::Release);
         Ok(meta)
     }
 
@@ -239,9 +272,7 @@ impl ClusterNode {
             .snapshot()
             .await
             .map_err(|e| format!("get_metadata: {e}"))?;
-        if meta.cache_epoch > 0 {
-            self.cache_epoch.store(meta.cache_epoch, Ordering::Release);
-        }
+        self.sync_cache_epoch(meta.cache_epoch);
         Ok(meta)
     }
 
@@ -280,7 +311,39 @@ impl ClusterNode {
         Ok(overlay)
     }
 
-    pub async fn put_l2_route(&self, key: String, epoch: u64, payload_json: Vec<u8>) -> Result<(), String> {
+    pub async fn set_trip_delays_batch(
+        &self,
+        updates: &[(u32, i32, bool)],
+    ) -> Result<(usize, u64), String> {
+        let mut applied = 0usize;
+        for &(trip_id, delay_s, canceled) in updates {
+            self.quorium
+                .entity::<RealtimeOverlay>(trip_id)
+                .set_delay(delay_s, canceled)
+                .await
+                .map_err(|e| format!("set_trip_delay({trip_id}): {e}"))?;
+            applied += 1;
+        }
+        {
+            let mut guard = self.rt_overlays.write();
+            for &(trip_id, delay_s, canceled) in updates {
+                if delay_s == 0 && !canceled {
+                    guard.remove(&trip_id);
+                } else {
+                    guard.insert(trip_id, RealtimeTripDelay { delay_s, canceled });
+                }
+            }
+        }
+        let epoch = self.bump_cache_epoch().await?;
+        Ok((applied, epoch))
+    }
+
+    pub async fn put_l2_route(
+        &self,
+        key: String,
+        epoch: u64,
+        payload_json: Vec<u8>,
+    ) -> Result<(), String> {
         self.quorium
             .entity::<RouteCacheEntry>(key)
             .put(epoch, payload_json)
