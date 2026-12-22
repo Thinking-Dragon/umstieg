@@ -1,0 +1,20 @@
+FROM rust:1-bookworm AS backend-builder
+WORKDIR /src/backend
+COPY backend/Cargo.toml backend/Cargo.lock ./
+COPY backend/src ./src
+RUN cargo build --release --bin umstieg-backend
+
+FROM python:3.12-slim AS runtime
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+RUN useradd --create-home --uid 10001 umstieg
+
+WORKDIR /app
+COPY --from=backend-builder /src/backend/target/release/umstieg-backend /usr/local/bin/umstieg-backend
+COPY scripts/clean_datasets.py scripts/build_web_locations.py scripts/ingest_and_reload.py /app/scripts/
+
+USER umstieg
+ENV UMSTIEG_DATASETS_ROOT=/data/datasets
+ENV UMSTIEG_BACKEND_URL=http://umstieg-backend:8080
+ENV UMSTIEG_SCRIPTS_DIR=/app/scripts
+
+ENTRYPOINT ["python3", "/app/scripts/ingest_and_reload.py"]
