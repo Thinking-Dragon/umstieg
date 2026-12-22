@@ -1,0 +1,194 @@
+<div
+  id="trip-summary-panel"
+  class="summary-view"
+  aria-label="Selected trip summary"
+>
+  <div class="summary-header">
+    <div class="summary-nav-row">
+      <sbb-transparent-button
+        id="summary-back-btn"
+        iconName="arrow-left-small"
+        size="s"
+        aria-label="Return to route selector and trip list"
+        (click)="back.emit()"
+      >
+        All trips
+      </sbb-transparent-button>
+
+      <sbb-chip-label color="charcoal" size="xxs">{{ itinerary().tag }}</sbb-chip-label>
+    </div>
+
+    <sbb-journey-header
+      class="summary-journey-header"
+      [origin]="originLabel()"
+      [destination]="destinationLabel()"
+      level="2"
+      visualLevel="5"
+    ></sbb-journey-header>
+
+    <div class="summary-time-row tabular-nums">
+      <span class="summary-clock">
+        {{ formatTime(itinerary().departureTimeIso) }}
+        <span class="summary-arrow" aria-hidden="true">&rarr;</span>
+        {{ formatTime(itinerary().arrivalTimeIso) }}
+      </span>
+      <sbb-chip-label color="milk" size="xs" class="tabular-nums">
+        {{ formatDuration(itinerary().totalDurationSec) }}
+      </sbb-chip-label>
+    </div>
+
+    <sbb-divider></sbb-divider>
+
+    <div class="summary-metrics">
+      <div class="metric-item">
+        <span class="metric-label">Transfers</span>
+        <span class="metric-value tabular-nums">
+          {{ itinerary().transfersCount === 0 ? 'Direct' : itinerary().transfersCount }}
+        </span>
+      </div>
+      <div class="metric-item">
+        <span class="metric-label">Walking</span>
+        <span class="metric-value tabular-nums">
+          {{ formatDuration(itinerary().totalWalkSec) }} · {{ formatDistance(itinerary().totalWalkM) }}
+        </span>
+      </div>
+      <div class="metric-item">
+        <span class="metric-label">Est. Fare</span>
+        <span class="metric-value tabular-nums">
+          CHF {{ itinerary().fareEstimateChf.toFixed(2) }}
+        </span>
+      </div>
+    </div>
+
+    <p class="summary-hint">Click any leg below to focus it on the map.</p>
+  </div>
+
+  <div class="summary-timeline">
+    @for (leg of itinerary().legs; track leg.id) {
+      @let isFocused = focusedLegId() === leg.id;
+      <div
+        class="leg-block"
+        [class.leg-block--focused]="isFocused"
+        role="button"
+        tabindex="0"
+        (click)="onLegClick(leg.id)"
+        (keydown.enter)="onLegClick(leg.id)"
+      >
+        <div class="leg-rail" aria-hidden="true">
+          @let isWalkTrack = leg.isDashed || leg.mode === 'walk';
+          <span
+            class="leg-node"
+            [style.border-color]="isWalkTrack ? 'var(--ink-secondary)' : leg.color"
+          ></span>
+          <span
+            class="leg-track"
+            [class.leg-track--dashed]="isWalkTrack"
+            [style.border-color]="isWalkTrack ? 'var(--ink-secondary)' : leg.color"
+            [style.background]="isWalkTrack ? 'transparent' : leg.color"
+          ></span>
+          <span
+            class="leg-node leg-node--end"
+            [style.border-color]="isWalkTrack ? 'var(--ink-secondary)' : leg.color"
+          ></span>
+        </div>
+
+        <div class="leg-body">
+          <div class="leg-stop-row">
+            <span class="leg-time tabular-nums">{{ formatTime(leg.from.timeIso) }}</span>
+            <span class="leg-stop-name">{{ leg.from.name }}</span>
+            @if (leg.from.platform) {
+              <sbb-chip-label color="milk" size="xxxs" class="tabular-nums">
+                {{ leg.from.platform }}
+              </sbb-chip-label>
+            }
+          </div>
+
+          <div class="leg-meta-card">
+            <div class="leg-meta-top">
+              <span
+                class="leg-badge"
+                [style.background]="leg.mode === 'walk' ? 'var(--bg-elevated)' : leg.color"
+                [style.color]="leg.mode === 'walk' ? 'var(--ink-primary)' : '#ffffff'"
+                [class.leg-badge--walk]="leg.mode === 'walk'"
+              >
+                <sbb-icon [name]="modeIcon(leg.mode)" class="leg-badge-icon"></sbb-icon>
+                <span>{{ leg.lineShortName || leg.modeLabel }}</span>
+              </span>
+              @if (leg.headsign) {
+                <span class="leg-headsign">towards {{ leg.headsign }}</span>
+              } @else if (leg.notes) {
+                <span class="leg-headsign">{{ leg.notes }}</span>
+              }
+            </div>
+
+            <div class="leg-meta-bottom tabular-nums">
+              <span>{{ formatDuration(leg.durationSec) }}</span>
+              <span>·</span>
+              <span>{{ formatDistance(leg.distanceM) }}</span>
+              @if (leg.operator) {
+                <span>·</span>
+                <span>{{ leg.operator }}</span>
+              }
+            </div>
+
+            @if (leg.intermediateStops.length > 0) {
+              <button
+                type="button"
+                class="leg-stops-toggle"
+                (click)="toggleStops(leg.id, $event)"
+              >
+                <span>
+                  {{ leg.intermediateStops.length }} intermediate
+                  {{ leg.intermediateStops.length === 1 ? 'stop' : 'stops' }}
+                </span>
+                <sbb-icon
+                  [name]="expandedLegs()[leg.id] ? 'chevron-small-up-small' : 'chevron-small-down-small'"
+                  class="leg-chevron"
+                ></sbb-icon>
+              </button>
+
+              @if (expandedLegs()[leg.id]) {
+                <ul class="leg-interm-list">
+                  @for (stop of leg.intermediateStops; track stop.name + stop.timeIso) {
+                    <li class="leg-interm-item">
+                      <span class="leg-interm-time tabular-nums">{{ formatTime(stop.timeIso) }}</span>
+                      <span class="leg-interm-name">{{ stop.name }}</span>
+                      @if (stop.platform) {
+                        <span class="leg-interm-pl">{{ stop.platform }}</span>
+                      }
+                    </li>
+                  }
+                </ul>
+              }
+            }
+          </div>
+
+          <div class="leg-stop-row">
+            <span class="leg-time tabular-nums">{{ formatTime(leg.to.timeIso) }}</span>
+            <span class="leg-stop-name">{{ leg.to.name }}</span>
+            @if (leg.to.platform) {
+              <sbb-chip-label color="milk" size="xxxs" class="tabular-nums">
+                {{ leg.to.platform }}
+              </sbb-chip-label>
+            }
+          </div>
+        </div>
+      </div>
+
+      @if (getTransferAfter(leg.id); as xfer) {
+        <div class="transfer-strip">
+          <sbb-icon name="arrows-left-right-small" class="transfer-icon"></sbb-icon>
+          <div class="transfer-text">
+            <strong>Transfer at {{ xfer.stationName }}</strong>
+            <span class="tabular-nums">
+              {{ formatDuration(xfer.durationSec) }} · Walk {{ formatDistance(xfer.walkDistanceM) }}
+              @if (xfer.fromPlatform && xfer.toPlatform) {
+                · {{ xfer.fromPlatform }} &rarr; {{ xfer.toPlatform }}
+              }
+            </span>
+          </div>
+        </div>
+      }
+    }
+  </div>
+</div>
