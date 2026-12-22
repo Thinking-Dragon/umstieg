@@ -1,0 +1,55 @@
+<sbb-form-field size="s" error-space="none" class="lyne-ac-field">
+  <label [for]="fieldId()">{{ label() }}</label>
+
+  <sbb-icon
+    slot="prefix"
+    [name]="prefixIconName()"
+    [class.prefix-icon--dest]="role() === 'destination' && selectedPlace()?.kind !== 'current_location'"
+    [class.prefix-icon--gps]="selectedPlace()?.kind === 'current_location'"
+  ></sbb-icon>
+
+  <input
+    [id]="fieldId()"
+    type="text"
+    autocomplete="off"
+    spellcheck="false"
+    [placeholder]="placeholder()"
+    [value]="query()"
+    (input)="onInput($event)"
+  />
+
+  <sbb-form-field-clear (click)="onClearClick()"></sbb-form-field-clear>
+
+  <sbb-autocomplete [preserveIconSpace]="true">
+    @if (showCurrentLocationOption()) {
+      <sbb-option
+        value="Current Location"
+        iconName="gps-small"
+        (optionSelected)="selectCurrentLocation()"
+      >
+        Current location
+      </sbb-option>
+    }
+
+    @if (!indexLoaded()) {
+      <sbb-option-hint>Loading 37,236 Swiss stations…</sbb-option-hint>
+    } @else if (suggestions().length === 0) {
+      <sbb-option-hint>No matching stations in the clean dataset</sbb-option-hint>
+    } @else {
+      <sbb-optgroup [label]="groupLabel()">
+        @for (item of suggestions(); track item.station.id) {
+          <sbb-option
+            [value]="item.station.name"
+            [iconName]="stationIcon(item.station)"
+            (optionSelected)="selectStation(item.station)"
+          >
+            <span class="lyne-opt-row">
+              <span class="lyne-opt-name">{{ item.station.name }}</span>
+              <span class="lyne-opt-meta tabular-nums">{{ formatOptionMeta(item) }}</span>
+            </span>
+          </sbb-option>
+        }
+      </sbb-optgroup>
+    }
+  </sbb-autocomplete>
+</sbb-form-field>

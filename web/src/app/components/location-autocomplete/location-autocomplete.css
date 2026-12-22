@@ -1,0 +1,33 @@
+:host {
+  display: block;
+  width: 100%;
+}
+
+.lyne-ac-field {
+  width: 100%;
+}
+
+.prefix-icon--dest {
+  color: var(--sbb-color-red, #eb0000);
+}
+
+.prefix-icon--gps {
+  color: var(--accent-gps);
+}
+
+.lyne-opt-row {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.25;
+}
+
+.lyne-opt-name {
+  font-weight: 500;
+  color: var(--ink-primary);
+}
+
+.lyne-opt-meta {
+  font-size: 11px;
+  color: var(--ink-muted);
+}
