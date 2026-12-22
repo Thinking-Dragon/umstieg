@@ -1,0 +1,43 @@
+<div class="map-root">
+  <div #mapContainer id="umstieg-map" class="map-canvas" aria-label="Interactive Switzerland transit map"></div>
+
+  <div class="map-controls" aria-label="Map controls">
+    <sbb-mini-button-group orientation="vertical" class="map-btn-group">
+      <sbb-mini-button
+        id="map-locate-btn"
+        iconName="gps-small"
+        title="Center on current location"
+        aria-label="Center on current location"
+        [class.map-gps-active]="geoState().status === 'granted'"
+        (click)="centerOnUser()"
+      ></sbb-mini-button>
+
+      @if (selectedItinerary() || (origin() && destination())) {
+        <sbb-mini-button
+          id="map-fit-route-btn"
+          iconName="fullscreen-small"
+          title="Fit full route in view"
+          aria-label="Fit full route in view"
+          (click)="fitCurrentRoute()"
+        ></sbb-mini-button>
+      }
+    </sbb-mini-button-group>
+
+    <sbb-mini-button-group orientation="vertical" class="map-btn-group">
+      <sbb-mini-button
+        id="map-zoom-in-btn"
+        iconName="plus-small"
+        title="Zoom in"
+        aria-label="Zoom in"
+        (click)="zoomIn()"
+      ></sbb-mini-button>
+      <sbb-mini-button
+        id="map-zoom-out-btn"
+        iconName="minus-small"
+        title="Zoom out"
+        aria-label="Zoom out"
+        (click)="zoomOut()"
+      ></sbb-mini-button>
+    </sbb-mini-button-group>
+  </div>
+</div>
