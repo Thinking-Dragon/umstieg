@@ -1,0 +1,313 @@
+use std::net::{SocketAddr, TcpListener};
+use std::sync::Arc;
+use std::time::Duration;
+
+use tempfile::tempdir;
+
+use umstieg_backend::api::build_router;
+use umstieg_backend::cache::RouteCache;
+use umstieg_backend::cluster::{ClusterConfig, ClusterNode};
+use umstieg_backend::engine::RoutingEngine;
+use umstieg_backend::model::{
+    Agency, FootpathEdge, GeoGrid, LinePattern, RouteEndpoint, RouteInfo, RouteQueryRequest,
+    RouteQueryResponse, ServiceBitset, Station, StationPatternRef, StopTimePair, TransitNetwork,
+    TripMeta, fold_text,
+};
+use umstieg_backend::transfer_patterns::TransferPatternIndex;
+
+fn free_addr() -> SocketAddr {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    l.local_addr().unwrap()
+}
+
+fn synthetic_network() -> TransitNetwork {
+    let stations = vec![
+        Station {
+            id: 0,
+            name: "Zürich HB".to_string(),
+            name_folded: fold_text("Zürich HB"),
+            lat: 47.3779,
+            lon: 8.5402,
+            default_min_transfer_s: 180,
+            modes_mask: 2,
+            in_switzerland: true,
+            rank: 1000,
+        },
+        Station {
+            id: 1,
+            name: "Bern".to_string(),
+            name_folded: fold_text("Bern"),
+            lat: 46.9488,
+            lon: 7.4391,
+            default_min_transfer_s: 180,
+            modes_mask: 2,
+            in_switzerland: true,
+            rank: 900,
+        },
+        Station {
+            id: 2,
+            name: "Genève".to_string(),
+            name_folded: fold_text("Genève"),
+            lat: 46.2102,
+            lon: 6.1424,
+            default_min_transfer_s: 180,
+            modes_mask: 2,
+            in_switzerland: true,
+            rank: 850,
+        },
+    ];
+    let agencies = vec![Agency {
+        id: 0,
+        name: "SBB CFF FFS".to_string(),
+    }];
+    let routes = vec![
+        RouteInfo {
+            id: 0,
+            agency_id: 0,
+            short_name: "IC 1".to_string(),
+            mode: 1,
+            color: "#dc0018".to_string(),
+        },
+        RouteInfo {
+            id: 1,
+            agency_id: 0,
+            short_name: "IR 15".to_string(),
+            mode: 2,
+            color: "#1d4ed8".to_string(),
+        },
+    ];
+    let services = vec![ServiceBitset {
+        words: [u64::MAX; 6],
+    }];
+    let patterns = vec![
+        LinePattern {
+            route_id: 0,
+            mode: 1,
+            stops_start: 0,
+            stops_len: 2,
+            trips_start: 0,
+            trips_len: 2,
+            times_start: 0,
+        },
+        LinePattern {
+            route_id: 1,
+            mode: 2,
+            stops_start: 2,
+            stops_len: 2,
+            trips_start: 2,
+            trips_len: 2,
+            times_start: 4,
+        },
+    ];
+    let pattern_stations = vec![0, 1, 1, 2];
+    let pattern_trips = vec![
+        TripMeta {
+            trip_id: 10,
+            service_id: 0,
+            first_dep_s: 28_800,
+            headsign_idx: 1,
+        },
+        TripMeta {
+            trip_id: 11,
+            service_id: 0,
+            first_dep_s: 32_400,
+            headsign_idx: 1,
+        },
+        TripMeta {
+            trip_id: 20,
+            service_id: 0,
+            first_dep_s: 32_700,
+            headsign_idx: 2,
+        },
+        TripMeta {
+            trip_id: 21,
+            service_id: 0,
+            first_dep_s: 36_300,
+            headsign_idx: 2,
+        },
+    ];
+    let pattern_times = vec![
+        StopTimePair { arr_s: 28_800, dep_s: 28_800 },
+        StopTimePair { arr_s: 32_160, dep_s: 32_160 },
+        StopTimePair { arr_s: 32_400, dep_s: 32_400 },
+        StopTimePair { arr_s: 35_760, dep_s: 35_760 },
+        StopTimePair { arr_s: 32_700, dep_s: 32_700 },
+        StopTimePair { arr_s: 39_000, dep_s: 39_000 },
+        StopTimePair { arr_s: 36_300, dep_s: 36_300 },
+        StopTimePair { arr_s: 42_600, dep_s: 42_600 },
+    ];
+    let pattern_platforms = vec![1, 2, 1, 2, 2, 1, 2, 1];
+    let station_patterns_offsets = vec![0, 1, 3, 4];
+    let station_patterns = vec![
+        StationPatternRef { pattern_id: 0, stop_pos: 0 },
+        StationPatternRef { pattern_id: 0, stop_pos: 1 },
+        StationPatternRef { pattern_id: 1, stop_pos: 0 },
+        StationPatternRef { pattern_id: 1, stop_pos: 1 },
+    ];
+    let footpaths_offsets = vec![0, 0, 0, 0];
+    let footpaths: Vec<FootpathEdge> = Vec::new();
+    let station_grid = GeoGrid::build(
+        stations.len(),
+        |i| (stations[i].lat, stations[i].lon),
+        0.05,
+    );
+    let bike_grid = GeoGrid::build(0, |_| (47.0, 8.0), 0.05);
+
+    TransitNetwork {
+        epoch_start_date: "2026-12-13".to_string(),
+        stations,
+        agencies,
+        routes,
+        services,
+        headsigns: vec!["".to_string(), "Bern".to_string(), "Genève".to_string()],
+        platforms: vec!["".to_string(), "7".to_string(), "3".to_string()],
+        patterns,
+        pattern_stations,
+        pattern_trips,
+        pattern_times,
+        pattern_platforms,
+        station_patterns_offsets,
+        station_patterns,
+        footpaths_offsets,
+        footpaths,
+        shared_bikes: Vec::new(),
+        station_grid,
+        bike_grid,
+        rank_order: vec![0, 1, 2],
+    }
+}
+
+#[tokio::test]
+async fn three_node_quorium_cluster_and_http_api() {
+    let dir1 = tempdir().unwrap();
+    let dir2 = tempdir().unwrap();
+    let dir3 = tempdir().unwrap();
+
+    let a1 = free_addr();
+    let a2 = free_addr();
+    let a3 = free_addr();
+    let peers = vec![a1, a2, a3];
+
+    let (n1, n2, n3) = tokio::join!(
+        ClusterNode::start(ClusterConfig {
+            data_dir: dir1.path().to_path_buf(),
+            bind: a1,
+            advertise: Some(a1),
+            peers: peers.clone(),
+            replicas: 3,
+            shards: 2,
+            single_node: false,
+            datacenter: "dc1".to_string(),
+        }),
+        ClusterNode::start(ClusterConfig {
+            data_dir: dir2.path().to_path_buf(),
+            bind: a2,
+            advertise: Some(a2),
+            peers: peers.clone(),
+            replicas: 3,
+            shards: 2,
+            single_node: false,
+            datacenter: "dc1".to_string(),
+        }),
+        ClusterNode::start(ClusterConfig {
+            data_dir: dir3.path().to_path_buf(),
+            bind: a3,
+            advertise: Some(a3),
+            peers: peers.clone(),
+            replicas: 3,
+            shards: 2,
+            single_node: false,
+            datacenter: "dc1".to_string(),
+        }),
+    );
+
+    let n1 = n1.expect("node 1 start");
+    let n2 = n2.expect("node 2 start");
+    let n3 = n3.expect("node 3 start");
+
+    assert!(n1.wait_for_leader(Duration::from_secs(15)).await);
+    assert!(n2.wait_for_leader(Duration::from_secs(15)).await);
+    assert!(n3.wait_for_leader(Duration::from_secs(15)).await);
+
+    let published = n1
+        .publish_dataset_metadata("ch-test-v1".to_string(), 3, 4, 3)
+        .await
+        .expect("publish metadata");
+    assert_eq!(published.dataset_version, "ch-test-v1");
+
+    let seen_on_n2 = n2.get_metadata().await.expect("read metadata on node 2");
+    assert_eq!(seen_on_n2.dataset_version, "ch-test-v1");
+    assert_eq!(seen_on_n2.stations_count, 3);
+
+    let epoch_before = seen_on_n2.cache_epoch;
+    let new_epoch = n3.bump_cache_epoch().await.expect("bump epoch on node 3");
+    assert!(new_epoch > epoch_before);
+    let seen_on_n1 = n1.get_metadata().await.expect("read bumped epoch on node 1");
+    assert_eq!(seen_on_n1.cache_epoch, new_epoch);
+
+    let net = Arc::new(synthetic_network());
+    let tp = Arc::new(TransferPatternIndex::build(&net, 3));
+    let cache = Arc::new(RouteCache::new(1024, Duration::from_secs(60)));
+    let engine = Arc::new(RoutingEngine::new(
+        net.clone(),
+        tp.clone(),
+        cache.clone(),
+        n1.clone(),
+        true,
+    ));
+
+    let req = RouteQueryRequest {
+        origin: RouteEndpoint {
+            label: "Zürich HB".to_string(),
+            lat: 47.3779,
+            lon: 8.5402,
+            station_id: Some(0),
+        },
+        destination: RouteEndpoint {
+            label: "Genève".to_string(),
+            lat: 46.2102,
+            lon: 6.1424,
+            station_id: Some(2),
+        },
+        departure_time_iso: "2026-12-22T07:50:00+01:00".to_string(),
+    };
+
+    let exec1 = engine.query(&req).await;
+    assert_eq!(exec1.cache_tier, "MISS");
+    assert!(!exec1.response.itineraries.is_empty());
+    assert_eq!(exec1.response.itineraries[0].transfers_count, 1);
+
+    let exec2 = engine.query(&req).await;
+    assert_eq!(exec2.cache_tier, "L1");
+
+    let router = build_router(engine);
+    let http_addr = free_addr();
+    let listener = tokio::net::TcpListener::bind(http_addr).await.unwrap();
+    let server = tokio::spawn(async move {
+        let _ = axum::serve(listener, router).await;
+    });
+
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let mut stream = tokio::net::TcpStream::connect(http_addr).await.unwrap();
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let body = serde_json::to_string(&req).unwrap();
+    let raw_http = format!(
+        "POST /api/v1/routes HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.len(),
+        body
+    );
+    stream.write_all(raw_http.as_bytes()).await.unwrap();
+    let mut resp_bytes = Vec::new();
+    stream.read_to_end(&mut resp_bytes).await.unwrap();
+    let resp_str = String::from_utf8_lossy(&resp_bytes);
+    assert!(resp_str.starts_with("HTTP/1.1 200 OK"));
+    let json_part = resp_str.split("\r\n\r\n").nth(1).unwrap();
+    let parsed: RouteQueryResponse = serde_json::from_str(json_part).unwrap();
+    assert_eq!(parsed.source, "backend");
+    assert!(!parsed.itineraries.is_empty());
+
+    server.abort();
+    n1.shutdown().await;
+    n2.shutdown().await;
+    n3.shutdown().await;
+}
