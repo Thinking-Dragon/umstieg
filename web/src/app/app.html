@@ -1,0 +1,287 @@
+<main class="app-shell">
+  <app-trip-map
+    [origin]="origin()"
+    [destination]="destination()"
+    [geoState]="geoState()"
+    [selectedItinerary]="selectedItinerary()"
+    [focusedLegId]="focusedLegId()"
+    [panelCollapsed]="panelCollapsed()"
+    [isMobilePortrait]="isMobilePortrait()"
+    [sheetTall]="sheetTall()"
+    (legClicked)="onLegFocused($event)"
+    (locateClicked)="retryGeolocation()"
+  />
+
+  @if (panelCollapsed()) {
+    <button
+      id="panel-expand-btn"
+      type="button"
+      class="expand-pill"
+      aria-label="Expand route panel"
+      title="Expand route panel"
+      (click)="expandPanel()"
+    >
+      <sbb-clock class="expand-clock" aria-hidden="true"></sbb-clock>
+      @if (selectedItinerary(); as trip) {
+        <span class="expand-label">
+          <strong>{{ origin()?.label || 'Origin' }} &rarr; {{ destination()?.label || 'Destination' }}</strong>
+          <span class="expand-sub tabular-nums">{{ formatDuration(trip.totalDurationSec) }}</span>
+        </span>
+      } @else {
+        <span class="expand-label">
+          <strong>Umstieg</strong>
+          <span class="expand-sub">Route planner</span>
+        </span>
+      }
+      <sbb-icon
+        [name]="isMobilePortrait() ? 'chevron-small-up-small' : 'chevron-small-right-small'"
+        class="expand-chevron"
+      ></sbb-icon>
+    </button>
+  } @else {
+    <section
+      class="planner-panel"
+      [class.planner-panel--details]="panelView() === 'details' && selectedItinerary() !== null"
+      [class.planner-panel--tall]="sheetTall()"
+      aria-label="Route planner"
+    >
+      @if (isMobilePortrait()) {
+        <button
+          id="sheet-height-btn"
+          type="button"
+          class="sheet-handle-bar"
+          [attr.aria-label]="sheetTall() ? 'Restore half-height sheet' : 'Expand sheet taller'"
+          (click)="toggleSheetHeight()"
+        >
+          <span class="sheet-handle-pill" aria-hidden="true"></span>
+        </button>
+      }
+
+      <header class="planner-header">
+        <div class="brand">
+          <sbb-clock class="brand-clock" aria-hidden="true"></sbb-clock>
+          <div class="brand-copy">
+            <h1 class="brand-title">Umstieg</h1>
+            <p class="brand-subtitle">Swiss Transfer Pattern Routing</p>
+          </div>
+        </div>
+
+        <div class="header-actions">
+          @if (stationsLoaded() && panelView() === 'planner') {
+            <sbb-chip-label
+              color="milk"
+              size="xxs"
+              class="catalog-chip tabular-nums"
+              title="Stations loaded from ./datasets/clean"
+            >
+              {{ totalStations().toLocaleString() }} stops
+            </sbb-chip-label>
+          }
+
+          <sbb-mini-button
+            id="panel-collapse-btn"
+            [iconName]="isMobilePortrait() ? 'chevron-small-down-small' : 'chevron-small-left-small'"
+            title="Collapse panel to view full map"
+            aria-label="Collapse panel to view full map"
+            (click)="collapsePanel()"
+          ></sbb-mini-button>
+        </div>
+      </header>
+
+      @if (panelView() === 'details' && selectedItinerary(); as trip) {
+        <app-trip-summary-panel
+          [itinerary]="trip"
+          [focusedLegId]="focusedLegId()"
+          (back)="returnToPlanner()"
+          (legSelected)="onLegFocused($event)"
+        />
+      } @else {
+        <div class="search-card">
+          <div class="search-inputs">
+            <app-location-autocomplete
+              fieldId="origin-input"
+              role="origin"
+              label="Origin"
+              placeholder="Starting station or current location"
+              [selectedPlace]="origin()"
+              [geoState]="geoState()"
+              (placeSelected)="onOriginSelected($event)"
+              (cleared)="onOriginCleared()"
+              (currentLocationRequested)="onUseCurrentLocation('origin')"
+            />
+
+            <app-location-autocomplete
+              fieldId="destination-input"
+              role="destination"
+              label="Destination"
+              placeholder="Where are you heading?"
+              [selectedPlace]="destination()"
+              [geoState]="geoState()"
+              (placeSelected)="onDestinationSelected($event)"
+              (cleared)="onDestinationCleared()"
+              (currentLocationRequested)="onUseCurrentLocation('destination')"
+            />
+          </div>
+
+          <sbb-mini-button
+            id="swap-endpoints-btn"
+            iconName="arrows-up-down-small"
+            [disabled]="!canSwap()"
+            title="Swap origin and destination"
+            aria-label="Swap origin and destination"
+            (click)="swapEndpoints()"
+          ></sbb-mini-button>
+        </div>
+
+        <div class="time-bar">
+          <label class="time-field" for="departure-time-input">
+            <sbb-icon name="clock-small" class="time-icon"></sbb-icon>
+            <span class="time-label">Depart</span>
+            <input
+              id="departure-time-input"
+              type="time"
+              class="time-input tabular-nums"
+              [value]="departureTime()"
+              (change)="onDepartureTimeChange($event)"
+            />
+          </label>
+
+          <sbb-transparent-button
+            id="depart-now-btn"
+            size="s"
+            (click)="resetDepartureNow()"
+          >
+            Now
+          </sbb-transparent-button>
+
+          <span class="backend-note" title="Querying mock data until backend /api/v1/routes is connected">
+            Mock backend
+          </span>
+        </div>
+
+        <sbb-divider></sbb-divider>
+
+        @if (!origin() && geoState().status === 'requesting') {
+          <div class="geo-wrap">
+            <div class="geo-banner" role="status">
+              <sbb-icon name="gps-small" class="geo-banner-icon"></sbb-icon>
+              <span>Requesting browser location access for origin…</span>
+            </div>
+          </div>
+        } @else if (!origin() && (geoState().status === 'denied' || geoState().status === 'unavailable')) {
+          <div class="geo-wrap">
+            <div class="geo-banner" role="status">
+              <sbb-icon name="gps-small" class="geo-banner-icon"></sbb-icon>
+              <span class="geo-banner-msg">{{ geoState().errorMessage }}</span>
+              <sbb-transparent-button size="s" (click)="retryGeolocation()">
+                Retry
+              </sbb-transparent-button>
+            </div>
+          </div>
+        }
+
+        <div class="results-area">
+          @if (isRouting()) {
+            <div class="results-loading" aria-live="polite">
+              <sbb-loading-indicator size="s"></sbb-loading-indicator>
+              <span>Computing transfer patterns…</span>
+            </div>
+          } @else if (routingError()) {
+            <sbb-notification type="error" size="s" [readOnly]="true">
+              {{ routingError() }}
+            </sbb-notification>
+          } @else if (itineraries().length > 0) {
+            <div class="results-header">
+              <span class="results-count tabular-nums">
+                {{ itineraries().length }} multimodal trips found
+              </span>
+              <span class="results-tip">Click a trip for details</span>
+            </div>
+
+            <ul class="trip-list" role="listbox" aria-label="Suggested multimodal trips">
+              @for (trip of itineraries(); track trip.id) {
+                @let isSelected = selectedItineraryId() === trip.id;
+                <li>
+                  <button
+                    [id]="'trip-card-' + trip.id"
+                    type="button"
+                    class="trip-card"
+                    role="option"
+                    [class.trip-card--selected]="isSelected"
+                    [attr.aria-selected]="isSelected"
+                    (click)="selectItinerary(trip)"
+                  >
+                    <div class="trip-card-top">
+                      <div class="trip-times tabular-nums">
+                        <span>{{ formatTime(trip.departureTimeIso) }}</span>
+                        <sbb-pearl-chain class="trip-pearl-chain">
+                          @for (node of buildPearlNodes(trip); track node.key) {
+                            <sbb-pearl-chain-node
+                              [type]="node.type"
+                              [walk]="node.walk"
+                              [arrival]="node.arrival"
+                              [departure]="node.departure"
+                            ></sbb-pearl-chain-node>
+                          }
+                        </sbb-pearl-chain>
+                        <span>{{ formatTime(trip.arrivalTimeIso) }}</span>
+                      </div>
+                      <span class="trip-duration tabular-nums">
+                        {{ formatDuration(trip.totalDurationSec) }}
+                      </span>
+                    </div>
+
+                    <div class="trip-legs-strip" aria-label="Trip modes">
+                      @for (leg of trip.legs; track leg.id; let last = $last) {
+                        <span
+                          class="leg-pill"
+                          [class.leg-pill--walk]="leg.mode === 'walk'"
+                          [style.background]="leg.mode === 'walk' ? 'var(--bg-subtle)' : leg.color"
+                          [style.color]="leg.mode === 'walk' ? 'var(--ink-primary)' : '#ffffff'"
+                        >
+                          <sbb-icon [name]="modeIcon(leg.mode)" class="leg-pill-icon"></sbb-icon>
+                          @if (leg.mode === 'walk') {
+                            <span>{{ formatWalkMins(leg.durationSec) }}m</span>
+                          } @else {
+                            <span>{{ leg.lineShortName || leg.modeLabel }}</span>
+                          }
+                        </span>
+                        @if (!last) {
+                          <span class="leg-sep" aria-hidden="true">&rsaquo;</span>
+                        }
+                      }
+                    </div>
+
+                    <div class="trip-card-bottom tabular-nums">
+                      <span class="trip-tag">{{ trip.tag }}</span>
+                      <span>·</span>
+                      <span>
+                        {{
+                          trip.transfersCount === 0
+                            ? 'Direct'
+                            : trip.transfersCount === 1
+                              ? '1 transfer'
+                              : trip.transfersCount + ' transfers'
+                        }}
+                      </span>
+                      <span>·</span>
+                      <span>Walk {{ formatDistance(trip.totalWalkM) }}</span>
+                    </div>
+                  </button>
+                </li>
+              }
+            </ul>
+          } @else {
+            <div class="empty-state">
+              <p class="empty-title">Plan a journey across Switzerland</p>
+              <p class="empty-copy">
+                Choose an origin and destination from the clean station catalog to inspect
+                multimodal rail, tram, bus, shared-bike, and walking connections.
+              </p>
+            </div>
+          }
+        </div>
+      }
+    </section>
+  }
+</main>
