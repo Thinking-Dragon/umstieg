@@ -1,5 +1,6 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
+import { catchError } from 'rxjs';
 import {
   LocationSuggestion,
   StationLocation,
@@ -76,44 +77,51 @@ export class LocationIndexService {
   }
 
   private loadIndex(): void {
-    this.http.get<RawLocationsPayload>('/data/locations.json').subscribe({
-      next: (payload) => {
-        const list: StationLocation[] = new Array(payload.stations.length);
-        const hubs: StationLocation[] = [];
-        for (let i = 0; i < payload.stations.length; i++) {
-          const [id, name, lat, lon, modesMask, inChNum, didok, rank] =
-            payload.stations[i];
-          const modes = decodeModeLabels(modesMask);
-          const st: StationLocation = {
-            id,
-            name,
-            normName: normalizeSearchText(name),
-            lat,
-            lon,
-            modesMask,
-            modes,
-            inCh: inChNum === 1,
-            didok,
-            rank,
-          };
-          list[i] = st;
+    this.http
+      .get<RawLocationsPayload>('/api/v1/stations/catalog')
+      .pipe(
+        catchError(() =>
+          this.http.get<RawLocationsPayload>('/data/locations.json'),
+        ),
+      )
+      .subscribe({
+        next: (payload) => {
+          const list: StationLocation[] = new Array(payload.stations.length);
+          const hubs: StationLocation[] = [];
+          for (let i = 0; i < payload.stations.length; i++) {
+            const [id, name, lat, lon, modesMask, inChNum, didok, rank] =
+              payload.stations[i];
+            const modes = decodeModeLabels(modesMask);
+            const st: StationLocation = {
+              id,
+              name,
+              normName: normalizeSearchText(name),
+              lat,
+              lon,
+              modesMask,
+              modes,
+              inCh: inChNum === 1,
+              didok,
+              rank,
+            };
+            list[i] = st;
 
-          if (rank >= 18 && (modesMask & 0b0001_1111) !== 0) {
-            hubs.push(st);
+            if (rank >= 18 && (modesMask & 0b0001_1111) !== 0) {
+              hubs.push(st);
+            }
           }
-        }
-        this.stations = list;
-        this.majorRailHubs = hubs;
-        this.totalCount.set(list.length);
-        this.loaded.set(true);
-        this.loading.set(false);
-      },
-      error: (err) => {
-        console.error('Failed to load clean station index:', err);
-        this.loadError.set('Unable to load Swiss station catalog.');
-        this.loading.set(false);
-      },
-    });
+          this.stations = list;
+          this.majorRailHubs = hubs;
+          this.totalCount.set(list.length);
+          this.loaded.set(true);
+          this.loading.set(false);
+        },
+        error: (err) => {
+          console.error('Failed to load clean station index:', err);
+          this.loadError.set('Unable to load Swiss station catalog.');
+          this.loading.set(false);
+        },
+      });
   }
 
   search(

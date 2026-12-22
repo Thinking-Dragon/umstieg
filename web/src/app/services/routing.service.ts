@@ -1,6 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { Observable, delay, of } from 'rxjs';
+import { Observable, catchError, delay, of } from 'rxjs';
 import {
   Itinerary,
   LEG_MODE_STYLE,
@@ -64,11 +64,20 @@ export class RoutingService {
   private readonly locationIndex = inject(LocationIndexService);
 
   readonly apiEndpoint = '/api/v1/routes';
-  readonly useMockBackend = true;
+  readonly useMockBackend = false;
 
   queryRoutes(request: RouteQueryRequest): Observable<RouteQueryResponse> {
     if (!this.useMockBackend) {
-      return this.http.post<RouteQueryResponse>(this.apiEndpoint, request);
+      return this.http.post<RouteQueryResponse>(this.apiEndpoint, request).pipe(
+        catchError(() =>
+          of({
+            queryId: `mock-${Date.now()}`,
+            source: 'mock' as const,
+            computedAtIso: new Date().toISOString(),
+            itineraries: this.buildMockItineraries(request),
+          }),
+        ),
+      );
     }
 
     const itineraries = this.buildMockItineraries(request);
