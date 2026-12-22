@@ -1,0 +1,176 @@
+:root {
+  --font-sans: var(--sbb-typo-font-family, 'SBB', 'Inter', -apple-system, sans-serif);
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --bg-canvas: light-dark(#e9ecee, #181b20);
+  --bg-panel: light-dark(rgba(255, 255, 255, 0.96), rgba(30, 33, 38, 0.95));
+  --bg-surface: var(--sbb-background-color-1, light-dark(#ffffff, #1e2126));
+  --bg-elevated: light-dark(#ffffff, #262a31);
+  --bg-subtle: light-dark(#f6f6f6, #2a2f37);
+  --bg-hover: light-dark(#ebebeb, #333942);
+  --bg-active: light-dark(#fff5f5, rgba(235, 0, 0, 0.14));
+
+  --ink-primary: var(--sbb-color-2, light-dark(#212121, #f5f6f7));
+  --ink-secondary: var(--sbb-color-4, light-dark(#444444, #cbd2dc));
+  --ink-muted: light-dark(#686868, #9aa4b2);
+
+  --border-subtle: light-dark(#e5e5e5, rgba(255, 255, 255, 0.12));
+  --border-strong: light-dark(#cccccc, rgba(255, 255, 255, 0.22));
+
+  --accent-swiss: var(--sbb-color-red, #eb0000);
+  --accent-swiss-hover: var(--sbb-color-red125, #c60018);
+  --accent-gps: var(--sbb-color-sky, light-dark(#0074bf, #58b4ff));
+
+  --shadow-panel: light-dark(
+    0 8px 28px rgba(0, 0, 0, 0.14),
+    0 12px 32px rgba(0, 0, 0, 0.52)
+  );
+  --radius-sm: var(--sbb-border-radius-2x, 8px);
+  --radius-md: var(--sbb-border-radius-3x, 12px);
+  --radius-lg: var(--sbb-border-radius-4x, 16px);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  color: var(--ink-primary);
+  background: var(--bg-canvas);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: light-dark(rgba(33, 33, 33, 0.2), rgba(255, 255, 255, 0.22));
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: light-dark(rgba(33, 33, 33, 0.36), rgba(255, 255, 255, 0.38));
+}
+
+.leaflet-container {
+  font-family: var(--font-sans);
+  background: var(--bg-canvas);
+}
+
+.leaflet-tile-pane {
+  filter: light-dark(contrast(1.03) brightness(1.01), contrast(1.06) brightness(1.04));
+}
+
+.leaflet-control-attribution {
+  background: light-dark(rgba(255, 255, 255, 0.8), rgba(24, 27, 32, 0.82)) !important;
+  color: var(--ink-secondary) !important;
+}
+
+.leaflet-control-attribution a {
+  color: var(--accent-gps) !important;
+}
+
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+}
+
+.leaflet-popup-content-wrapper {
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-panel);
+  border: 1px solid var(--border-subtle);
+  padding: 0;
+}
+
+.leaflet-popup-content {
+  margin: 10px 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink-primary);
+}
+
+.leaflet-popup-tip {
+  box-shadow: none;
+}
+
+.umstieg-map-popup-title {
+  font-weight: 700;
+  color: var(--ink-primary);
+  margin-bottom: 2px;
+}
+
+.umstieg-map-popup-meta {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.umstieg-marker-gps {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--accent-gps);
+  border: 3px solid var(--bg-elevated);
+  box-shadow: 0 0 0 4px rgba(0, 116, 191, 0.28), 0 2px 6px rgba(0, 0, 0, 0.32);
+}
+
+.umstieg-marker-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  border: 2.5px solid light-dark(#ffffff, #1e2126);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.42);
+}
+
+.umstieg-marker-pin--origin {
+  background: light-dark(#212121, #f5f6f7);
+  color: light-dark(#ffffff, #181b20);
+}
+
+.umstieg-marker-pin--dest {
+  background: var(--sbb-color-red, #eb0000);
+}
+
+.umstieg-marker-transfer {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: light-dark(#ffffff, #1e2126);
+  border: 3.5px solid light-dark(#212121, #f5f6f7);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.38);
+}
+
+.umstieg-marker-stop {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: light-dark(#ffffff, #1e2126);
+  border: 2px solid light-dark(#444444, #cbd2dc);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
