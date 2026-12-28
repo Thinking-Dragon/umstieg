@@ -13,7 +13,7 @@ use crate::model::{
     mode_default_color, parse_mode,
 };
 
-const SNAPSHOT_MAGIC: &[u8; 8] = b"UMSTIEG2";
+const SNAPSHOT_MAGIC: &[u8; 8] = b"UMSTIEG3";
 
 fn split_csv_line<'a>(line: &'a str, fields: &mut Vec<String>) {
     fields.clear();
@@ -251,7 +251,13 @@ pub fn load_from_clean_csv(clean_dir: &Path) -> Result<TransitNetwork, String> {
 
     for (st_id, st) in stations.iter_mut().enumerate() {
         let trips_w = station_trip_counts[st_id];
-        let rail_bonus = if (st.modes_mask & 0x0f) != 0 { 4 } else { 1 };
+        let rail_bonus = if (st.modes_mask & 0x3f) != 0 {
+            4
+        } else if (st.modes_mask & (1 << 6)) != 0 {
+            3
+        } else {
+            1
+        };
         st.rank = (trips_w / 10).saturating_mul(rail_bonus);
     }
 
@@ -832,7 +838,10 @@ fn load_shared_bikes(
         }
         let lat: f32 = fields[4].parse().unwrap_or(0.0);
         let lon: f32 = fields[5].parse().unwrap_or(0.0);
-        if lat < 45.0 || lon < 5.0 {
+        if !(-90.0..=90.0).contains(&lat)
+            || !(-180.0..=180.0).contains(&lon)
+            || (lat == 0.0 && lon == 0.0)
+        {
             continue;
         }
         let vehicles_available: u16 = fields[7].parse().unwrap_or(1);
