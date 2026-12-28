@@ -8,12 +8,12 @@ use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use crate::model::{
-    Agency, FootpathEdge, GeoGrid, LinePattern, RouteInfo, ServiceBitset, SharedBikeStation,
-    Station, StationPatternRef, StopTimePair, TransitNetwork, TripMeta, fold_text,
-    mode_default_color, parse_mode,
+    Agency, FootpathEdge, GeoGrid, LinePattern, PlaceRecord, RouteInfo, ServiceBitset,
+    SharedBikeStation, Station, StationPatternRef, StopTimePair, TransitNetwork, TripMeta,
+    fold_text, mode_default_color, parse_mode,
 };
 
-const SNAPSHOT_MAGIC: &[u8; 8] = b"UMSTIEG3";
+const SNAPSHOT_MAGIC: &[u8; 8] = b"UMSTIEG4";
 
 fn split_csv_line<'a>(line: &'a str, fields: &mut Vec<String>) {
     fields.clear();
@@ -284,6 +284,7 @@ pub fn load_from_clean_csv(clean_dir: &Path) -> Result<TransitNetwork, String> {
         |i| (shared_bikes[i].lat, shared_bikes[i].lon),
         0.015,
     );
+    let places = load_places(clean_dir)?;
 
     let mut rank_order: Vec<u32> = (0..stations.len() as u32).collect();
     rank_order.sort_unstable_by(|&a, &b| {
@@ -311,6 +312,7 @@ pub fn load_from_clean_csv(clean_dir: &Path) -> Result<TransitNetwork, String> {
         footpaths_offsets,
         footpaths,
         shared_bikes,
+        places,
         station_grid,
         bike_grid,
         rank_order,
@@ -867,3 +869,67 @@ fn load_shared_bikes(
     }
     Ok(out)
 }
+
+fn load_places(clean_dir: &Path) -> Result<Vec<PlaceRecord>, String> {
+    let path = clean_dir.join("places.csv");
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let file = File::open(path).map_err(|e| format!("open places: {e}"))?;
+    let reader = BufReader::with_capacity(2 << 20, file);
+    let mut out = Vec::with_capacity(180_000);
+    let mut fields = Vec::with_capacity(10);
+
+    for (idx, line_res) in reader.lines().enumerate() {
+        let line = line_res.map_err(|e| format!("read places: {e}"))?;
+        if idx == 0 || line.is_empty() {
+            continue;
+        }
+        split_csv_line(line.trim_end_matches('\r'), &mut fields);
+        if fields.len() < 8 {
+            continue;
+        }
+        let id: u32 = fields[0].parse().unwrap_or(out.len() as u32);
+        let name = fields[1].trim().to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let category = fields[2].trim().to_string();
+        let locality = fields[3].trim().to_string();
+        let region = fields[4].trim().to_string();
+        let lat: f32 = fields[5].parse().unwrap_or(0.0);
+        let lon: f32 = fields[6].parse().unwrap_or(0.0);
+        if !(-90.0..=90.0).contains(&lat)
+            || !(-180.0..=180.0).contains(&lon)
+            || (lat == 0.0 && lon == 0.0)
+        {
+            continue;
+        }
+        let importance: u16 = fields[7].parse().unwrap_or(50);
+        let name_folded = fold_text(&name);
+        if name_folded.is_empty() {
+            continue;
+        }
+        let region_hint = if region == "CA-QC" {
+            "montreal quebec canada"
+        } else {
+            "switzerland schweiz suisse"
+        };
+        let locality_folded = fold_text(&format!("{locality} {region_hint}"));
+        out.push(PlaceRecord {
+            id,
+            name,
+            name_folded,
+            category,
+            locality,
+            locality_folded,
+            region,
+            lat,
+            lon,
+            importance,
+        });
+    }
+    out.sort_unstable_by(|a, b| b.importance.cmp(&a.importance).then_with(|| a.id.cmp(&b.id)));
+    Ok(out)
+}
+
