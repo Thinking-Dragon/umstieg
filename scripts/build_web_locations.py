@@ -42,9 +42,9 @@ def main() -> None:
             stations.append([sid, name, lat, lon, modes_mask, in_ch, didok, rank])
 
     def sort_key(item: list) -> tuple:
-        _, name, _, _, modes_mask, in_ch, _, rank = item
-        has_rail = 1 if (modes_mask & 0b11111) else 0
-        return (-in_ch, -(rank * (3 if has_rail else 1)), -rank, name)
+        _, name, _, _, modes_mask, _, _, rank = item
+        has_rapid = 1 if (modes_mask & 0b1111111) else 0
+        return (-(rank * (3 if has_rapid else 1)), -rank, name)
 
     stations.sort(key=sort_key)
 
