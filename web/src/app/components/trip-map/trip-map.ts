@@ -71,6 +71,7 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
   readonly origin = input<SelectedPlace | null>(null);
   readonly destination = input<SelectedPlace | null>(null);
   readonly geoState = input<GeolocationState>({ status: 'idle' });
+  readonly itineraries = input<Itinerary[]>([]);
   readonly selectedItinerary = input<Itinerary | null>(null);
   readonly focusedLegId = input<string | null>(null);
   readonly panelCollapsed = input<boolean>(false);
@@ -78,16 +79,18 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
   readonly sheetTall = input<boolean>(false);
 
   readonly legClicked = output<string>();
+  readonly itineraryClicked = output<Itinerary>();
   readonly locateClicked = output<void>();
 
   private map: L.Map | null = null;
   private baseTileLayer: L.TileLayer | null = null;
   private refTileLayer: L.TileLayer | null = null;
   private gpsLayer: L.LayerGroup | null = null;
-  private endpointLayer: L.LayerGroup | null = null;
+  private altRouteLayer: L.LayerGroup | null = null;
   private routeLayer: L.LayerGroup | null = null;
+  private endpointLayer: L.LayerGroup | null = null;
   private legPolylines = new Map<string, L.Polyline>();
-  private lastFittedItineraryId: string | null = null;
+  private lastFittedKey: string | null = null;
 
   constructor() {
     effect(() => {
@@ -95,7 +98,11 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
       this.applyBasemapTheme(dark);
 
       untracked(() => {
-        this.renderItinerary(this.selectedItinerary(), this.focusedLegId());
+        this.renderRoutes(
+          this.itineraries(),
+          this.selectedItinerary(),
+          this.focusedLegId(),
+        );
       });
     });
 
@@ -107,14 +114,16 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     effect(() => {
       const orig = this.origin();
       const dest = this.destination();
-      const itin = this.selectedItinerary();
-      this.renderEndpoints(orig, dest, itin);
+      const hasRoutes =
+        this.itineraries().length > 0 || this.selectedItinerary() !== null;
+      this.renderEndpoints(orig, dest, hasRoutes);
     });
 
     effect(() => {
+      const all = this.itineraries();
       const itin = this.selectedItinerary();
       const focusId = this.focusedLegId();
-      this.renderItinerary(itin, focusId);
+      this.renderRoutes(all, itin, focusId);
     });
   }
 
@@ -130,6 +139,7 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     this.applyBasemapTheme(this.theme.isDark());
 
     this.gpsLayer = L.layerGroup().addTo(this.map);
+    this.altRouteLayer = L.layerGroup().addTo(this.map);
     this.routeLayer = L.layerGroup().addTo(this.map);
     this.endpointLayer = L.layerGroup().addTo(this.map);
 
@@ -137,9 +147,13 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     this.renderEndpoints(
       this.origin(),
       this.destination(),
-      this.selectedItinerary(),
+      this.itineraries().length > 0 || this.selectedItinerary() !== null,
     );
-    this.renderItinerary(this.selectedItinerary(), this.focusedLegId());
+    this.renderRoutes(
+      this.itineraries(),
+      this.selectedItinerary(),
+      this.focusedLegId(),
+    );
   }
 
   private applyBasemapTheme(isDark: boolean): void {
@@ -192,7 +206,12 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
   fitCurrentRoute(): void {
     const itin = this.selectedItinerary();
     if (itin) {
-      this.fitItineraryBounds(itin);
+      this.fitItinerariesBounds([itin]);
+      return;
+    }
+    const all = this.itineraries();
+    if (all.length > 0) {
+      this.fitItinerariesBounds(all);
       return;
     }
     const o = this.origin();
@@ -243,7 +262,10 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
       .addTo(this.gpsLayer);
 
     const shouldFly = untracked(
-      () => !this.destination() && !this.selectedItinerary(),
+      () =>
+        !this.destination() &&
+        !this.selectedItinerary() &&
+        this.itineraries().length === 0,
     );
     if (shouldFly) {
       const inSwitzRegion =
@@ -259,7 +281,7 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
   private renderEndpoints(
     origin: SelectedPlace | null,
     destination: SelectedPlace | null,
-    itinerary: Itinerary | null,
+    hasRoutes: boolean,
   ): void {
     if (!this.map || !this.endpointLayer) return;
     this.endpointLayer.clearLayers();
@@ -294,7 +316,7 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
         .addTo(this.endpointLayer);
     }
 
-    if (!itinerary) {
+    if (!hasRoutes) {
       if (origin && destination) {
         const bounds = L.latLngBounds([
           [origin.lat, origin.lon],
@@ -309,113 +331,405 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     }
   }
 
-  private renderItinerary(
-    itinerary: Itinerary | null,
+  private renderRoutes(
+    itineraries: Itinerary[],
+    selected: Itinerary | null,
     focusedLegId: string | null,
   ): void {
-    if (!this.map || !this.routeLayer) return;
+    if (!this.map || !this.routeLayer || !this.altRouteLayer) return;
+    this.altRouteLayer.clearLayers();
     this.routeLayer.clearLayers();
     this.legPolylines.clear();
 
-    if (!itinerary) {
-      this.lastFittedItineraryId = null;
+    if (itineraries.length === 0 && !selected) {
+      this.lastFittedKey = null;
       return;
     }
 
     const dark = this.theme.isDark();
     const casingColor = dark ? '#181b20' : '#ffffff';
 
-    for (const leg of itinerary.legs) {
-      if (leg.geometry.length < 2) continue;
-      const isFocused = focusedLegId === leg.id;
-      const dimmed = focusedLegId !== null && !isFocused;
-      const strokeColor =
-        leg.mode === 'walk' && dark ? '#cbd5e1' : leg.color;
+    const alternatives = itineraries.filter(
+      (it) => !selected || it.id !== selected.id,
+    );
+    const referencePoints = selected ? this.collectItineraryPoints(selected) : [];
+    const avoidPoints: [number, number][] = [];
+    const orig = untracked(() => this.origin());
+    const dest = untracked(() => this.destination());
+    if (orig) avoidPoints.push([orig.lat, orig.lon]);
+    if (dest) avoidPoints.push([dest.lat, dest.lon]);
+    if (selected) {
+      for (const leg of selected.legs) {
+        if (leg.mode !== 'walk' && leg.lineShortName && leg.distanceM >= 1500 && leg.geometry.length >= 2) {
+          avoidPoints.push(this.polylineMidpoint(leg.geometry));
+        }
+      }
+    }
+    const fastestSec = itineraries.reduce(
+      (min, it) => Math.min(min, it.totalDurationSec),
+      Number.POSITIVE_INFINITY,
+    );
 
-      L.polyline(leg.geometry, {
-        color: casingColor,
-        weight: leg.isDashed ? 6 : isFocused ? 11 : 8,
-        opacity: dimmed ? 0.45 : 0.95,
-        lineCap: 'round',
-        lineJoin: 'round',
-        interactive: false,
-      }).addTo(this.routeLayer);
+    for (let idx = 0; idx < alternatives.length; idx++) {
+      const alt = alternatives[idx];
+      const altLines: L.Polyline[] = [];
+      const baseOpacity = selected ? (dark ? 0.42 : 0.36) : dark ? 0.52 : 0.46;
+      const casingOpacity = selected ? 0.42 : 0.58;
 
-      const line = L.polyline(leg.geometry, {
-        color: strokeColor,
-        weight: leg.isDashed ? (isFocused ? 4.5 : 3.5) : isFocused ? 7 : 5,
-        opacity: dimmed ? 0.35 : 0.96,
-        dashArray: leg.isDashed ? '6 8' : undefined,
-        lineCap: 'round',
-        lineJoin: 'round',
-      })
-        .bindPopup(this.buildLegPopup(leg))
-        .on('click', () => this.legClicked.emit(leg.id))
-        .addTo(this.routeLayer);
+      for (const leg of alt.legs) {
+        if (leg.geometry.length < 2) continue;
+        const strokeColor =
+          leg.mode === 'walk' && dark ? '#94a3b8' : leg.color;
 
-      this.legPolylines.set(leg.id, line);
+        L.polyline(leg.geometry, {
+          color: casingColor,
+          weight: leg.isDashed ? 5 : 7,
+          opacity: casingOpacity,
+          lineCap: 'round',
+          lineJoin: 'round',
+          interactive: false,
+        }).addTo(this.altRouteLayer);
 
-      if (leg.mode !== 'walk' && leg.lineShortName && leg.distanceM >= 1500) {
-        const mid = this.polylineMidpoint(leg.geometry);
-        const badgeIcon = L.divIcon({
-          className: 'umstieg-map-line-badge-wrap',
-          html: `<span class="umstieg-map-line-badge" style="background:${escapeHtml(strokeColor)};opacity:${dimmed ? '0.4' : '1'}">${escapeHtml(leg.lineShortName)}</span>`,
-          iconSize: [0, 0],
-          iconAnchor: [0, 0],
-        });
-        L.marker(mid, { icon: badgeIcon, zIndexOffset: 650 })
-          .on('click', () => this.legClicked.emit(leg.id))
-          .addTo(this.routeLayer);
+        const line = L.polyline(leg.geometry, {
+          color: strokeColor,
+          weight: leg.isDashed ? 2.75 : 4.25,
+          opacity: baseOpacity,
+          dashArray: leg.isDashed ? '5 7' : undefined,
+          lineCap: 'round',
+          lineJoin: 'round',
+        })
+          .on('click', () => this.itineraryClicked.emit(alt))
+          .on('mouseover', () => {
+            for (const pl of altLines) {
+              pl.setStyle({ opacity: Math.min(0.85, baseOpacity + 0.32) });
+            }
+          })
+          .on('mouseout', () => {
+            for (const pl of altLines) {
+              pl.setStyle({ opacity: baseOpacity });
+            }
+          })
+          .addTo(this.altRouteLayer);
+
+        altLines.push(line);
       }
 
-      for (const stop of leg.intermediateStops) {
-        const stopIcon = L.divIcon({
+      if (idx < 4) {
+        const anchor = this.pickAlternativeLabelAnchor(
+          alt,
+          referencePoints,
+          avoidPoints,
+          idx,
+        );
+        if (anchor) {
+          avoidPoints.push(anchor);
+          const diff = selected
+            ? this.buildDifferenceLabel(alt, selected)
+            : this.buildOverviewLabel(alt, fastestSec);
+          const cls = diff.isFaster
+            ? 'umstieg-alt-label umstieg-alt-label--faster'
+            : 'umstieg-alt-label';
+          const subHtml = diff.secondary
+            ? `<span class="umstieg-alt-label-sub">${escapeHtml(diff.secondary)}</span>`
+            : '';
+          const icon = L.divIcon({
+            className: 'umstieg-alt-label-wrap',
+            html: `<div class="${cls}"><span class="umstieg-alt-label-main">${escapeHtml(diff.primary)}</span>${subHtml}</div>`,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+          });
+          L.marker(anchor, { icon, zIndexOffset: 560 })
+            .on('click', () => this.itineraryClicked.emit(alt))
+            .addTo(this.altRouteLayer);
+        }
+      }
+    }
+
+    if (selected) {
+      for (const leg of selected.legs) {
+        if (leg.geometry.length < 2) continue;
+        const isFocused = focusedLegId === leg.id;
+        const dimmed = focusedLegId !== null && !isFocused;
+        const strokeColor =
+          leg.mode === 'walk' && dark ? '#cbd5e1' : leg.color;
+
+        L.polyline(leg.geometry, {
+          color: casingColor,
+          weight: leg.isDashed ? 6 : isFocused ? 11 : 8,
+          opacity: dimmed ? 0.45 : 0.95,
+          lineCap: 'round',
+          lineJoin: 'round',
+          interactive: false,
+        }).addTo(this.routeLayer);
+
+        const line = L.polyline(leg.geometry, {
+          color: strokeColor,
+          weight: leg.isDashed ? (isFocused ? 4.5 : 3.5) : isFocused ? 7 : 5,
+          opacity: dimmed ? 0.35 : 0.96,
+          dashArray: leg.isDashed ? '6 8' : undefined,
+          lineCap: 'round',
+          lineJoin: 'round',
+        })
+          .bindPopup(this.buildLegPopup(leg))
+          .on('click', () => this.legClicked.emit(leg.id))
+          .addTo(this.routeLayer);
+
+        this.legPolylines.set(leg.id, line);
+
+        if (leg.mode !== 'walk' && leg.lineShortName && leg.distanceM >= 1500) {
+          const mid = this.polylineMidpoint(leg.geometry);
+          const badgeIcon = L.divIcon({
+            className: 'umstieg-map-line-badge-wrap',
+            html: `<span class="umstieg-map-line-badge" style="background:${escapeHtml(strokeColor)};opacity:${dimmed ? '0.4' : '1'}">${escapeHtml(leg.lineShortName)}</span>`,
+            iconSize: [0, 0],
+            iconAnchor: [0, 0],
+          });
+          L.marker(mid, { icon: badgeIcon, zIndexOffset: 650 })
+            .on('click', () => this.legClicked.emit(leg.id))
+            .addTo(this.routeLayer);
+        }
+
+        for (const stop of leg.intermediateStops) {
+          const stopIcon = L.divIcon({
+            className: '',
+            html: '<div class="umstieg-marker-stop"></div>',
+            iconSize: [9, 9],
+            iconAnchor: [4.5, 4.5],
+          });
+          L.marker([stop.lat, stop.lon], { icon: stopIcon, zIndexOffset: 400 })
+            .bindPopup(
+              `<div class="umstieg-map-popup-title">${escapeHtml(stop.name)}</div>
+               <div class="umstieg-map-popup-meta">${fmtTime(stop.timeIso)}${stop.platform ? ' · ' + escapeHtml(stop.platform) : ''}</div>`,
+            )
+            .addTo(this.routeLayer);
+        }
+      }
+
+      for (const xfer of selected.transfers) {
+        const xferIcon = L.divIcon({
           className: '',
-          html: '<div class="umstieg-marker-stop"></div>',
-          iconSize: [9, 9],
-          iconAnchor: [4.5, 4.5],
+          html: '<div class="umstieg-marker-transfer"></div>',
+          iconSize: [15, 15],
+          iconAnchor: [7.5, 7.5],
         });
-        L.marker([stop.lat, stop.lon], { icon: stopIcon, zIndexOffset: 400 })
+        L.marker([xfer.lat, xfer.lon], { icon: xferIcon, zIndexOffset: 750 })
           .bindPopup(
-            `<div class="umstieg-map-popup-title">${escapeHtml(stop.name)}</div>
-             <div class="umstieg-map-popup-meta">${fmtTime(stop.timeIso)}${stop.platform ? ' · ' + escapeHtml(stop.platform) : ''}</div>`,
+            `<div class="umstieg-map-popup-title">Transfer · ${escapeHtml(xfer.stationName)}</div>
+             <div class="umstieg-map-popup-meta">${fmtDuration(xfer.durationSec)} wait · ${xfer.walkDistanceM} m walk${
+               xfer.fromPlatform && xfer.toPlatform
+                 ? ` (${escapeHtml(xfer.fromPlatform)} &rarr; ${escapeHtml(xfer.toPlatform)})`
+                 : ''
+             }</div>`,
           )
           .addTo(this.routeLayer);
       }
-    }
 
-    for (const xfer of itinerary.transfers) {
-      const xferIcon = L.divIcon({
-        className: '',
-        html: '<div class="umstieg-marker-transfer"></div>',
-        iconSize: [15, 15],
-        iconAnchor: [7.5, 7.5],
-      });
-      L.marker([xfer.lat, xfer.lon], { icon: xferIcon, zIndexOffset: 750 })
-        .bindPopup(
-          `<div class="umstieg-map-popup-title">Transfer · ${escapeHtml(xfer.stationName)}</div>
-           <div class="umstieg-map-popup-meta">${fmtDuration(xfer.durationSec)} wait · ${xfer.walkDistanceM} m walk${
-             xfer.fromPlatform && xfer.toPlatform
-               ? ` (${escapeHtml(xfer.fromPlatform)} &rarr; ${escapeHtml(xfer.toPlatform)})`
-               : ''
-           }</div>`,
-        )
-        .addTo(this.routeLayer);
-    }
-
-    if (focusedLegId && this.legPolylines.has(focusedLegId)) {
-      const bounds = this.legPolylines.get(focusedLegId)!.getBounds();
-      this.fitBoundsWithPanels(bounds);
-    } else if (this.lastFittedItineraryId !== itinerary.id) {
-      this.lastFittedItineraryId = itinerary.id;
-      this.fitItineraryBounds(itinerary);
+      if (focusedLegId && this.legPolylines.has(focusedLegId)) {
+        const bounds = this.legPolylines.get(focusedLegId)!.getBounds();
+        this.fitBoundsWithPanels(bounds);
+      } else {
+        const fitKey = `sel:${selected.id}`;
+        if (this.lastFittedKey !== fitKey) {
+          this.lastFittedKey = fitKey;
+          this.fitItinerariesBounds(itineraries.length > 0 ? itineraries : [selected]);
+        }
+      }
+    } else {
+      const fitKey = `all:${itineraries.map((it) => it.id).join(',')}`;
+      if (this.lastFittedKey !== fitKey) {
+        this.lastFittedKey = fitKey;
+        this.fitItinerariesBounds(itineraries);
+      }
     }
   }
 
-  private fitItineraryBounds(itinerary: Itinerary): void {
-    const allPoints: [number, number][] = [];
+  private buildDifferenceLabel(
+    alt: Itinerary,
+    selected: Itinerary,
+  ): { primary: string; secondary?: string; isFaster: boolean } {
+    const parts: string[] = [];
+    const deltaMin = Math.round(
+      (alt.totalDurationSec - selected.totalDurationSec) / 60,
+    );
+    const isFaster = deltaMin < 0;
+
+    if (deltaMin > 0) {
+      parts.push(`+${deltaMin} min`);
+    } else if (deltaMin < 0) {
+      parts.push(`${deltaMin} min`);
+    }
+
+    const deltaXfer = alt.transfersCount - selected.transfersCount;
+    if (alt.transfersCount === 0 && selected.transfersCount > 0) {
+      parts.push('Direct');
+    } else if (deltaXfer > 0) {
+      parts.push(`+${deltaXfer} ${deltaXfer === 1 ? 'transfer' : 'transfers'}`);
+    } else if (deltaXfer < 0) {
+      const fewer = Math.abs(deltaXfer);
+      parts.push(`${fewer} fewer ${fewer === 1 ? 'transfer' : 'transfers'}`);
+    }
+
+    const deltaWalk = alt.totalWalkM - selected.totalWalkM;
+    if (parts.length < 2) {
+      if (deltaWalk <= -200) {
+        parts.push('Less walk');
+      } else if (deltaWalk >= 250) {
+        parts.push('More walk');
+      }
+    }
+
+    if (parts.length === 0) {
+      const depTime = fmtTime(alt.departureTimeIso);
+      if (depTime !== fmtTime(selected.departureTimeIso)) {
+        parts.push(`Dep. ${depTime}`);
+      } else {
+        parts.push(fmtDuration(alt.totalDurationSec));
+      }
+    }
+
+    const altSummary = this.compactRouteSummary(alt);
+    const selSummary = this.compactRouteSummary(selected);
+    const secondary =
+      altSummary && altSummary !== selSummary ? altSummary : undefined;
+
+    return {
+      primary: parts.slice(0, 2).join(' · '),
+      secondary,
+      isFaster,
+    };
+  }
+
+  private buildOverviewLabel(
+    itinerary: Itinerary,
+    fastestSec: number,
+  ): { primary: string; secondary?: string; isFaster: boolean } {
+    const dur = fmtDuration(itinerary.totalDurationSec);
+    const extra: string[] = [dur];
+    const deltaMin = Math.round((itinerary.totalDurationSec - fastestSec) / 60);
+    if (itinerary.transfersCount === 0) {
+      extra.push('Direct');
+    } else if (deltaMin === 0) {
+      extra.push('Fastest');
+    } else {
+      extra.push(
+        `${itinerary.transfersCount} ${itinerary.transfersCount === 1 ? 'transfer' : 'transfers'}`,
+      );
+    }
+    return {
+      primary: extra.join(' · '),
+      secondary: this.compactRouteSummary(itinerary) || undefined,
+      isFaster: deltaMin === 0,
+    };
+  }
+
+  private compactRouteSummary(itinerary: Itinerary): string {
+    const lines = itinerary.legs
+      .filter((l) => l.mode !== 'walk')
+      .map((l) => l.lineShortName || l.modeLabel)
+      .filter(Boolean);
+    if (lines.length === 0) return 'Walk';
+    return lines.slice(0, 2).join(' › ');
+  }
+
+  private collectItineraryPoints(itinerary: Itinerary): [number, number][] {
+    const pts: [number, number][] = [];
     for (const leg of itinerary.legs) {
-      allPoints.push(...leg.geometry);
+      for (const p of leg.geometry) {
+        pts.push(p);
+      }
+    }
+    return pts;
+  }
+
+  private pickAlternativeLabelAnchor(
+    alt: Itinerary,
+    refPoints: [number, number][],
+    avoidPoints: [number, number][],
+    altIndex: number,
+  ): [number, number] | null {
+    const transitPts: [number, number][] = [];
+    const candidates: [number, number][] = [];
+    for (const leg of alt.legs) {
+      if (leg.mode !== 'walk' && leg.geometry.length >= 2) {
+        transitPts.push(...leg.geometry);
+        candidates.push(this.pointAtFraction(leg.geometry, 0.35));
+        candidates.push(this.pointAtFraction(leg.geometry, 0.5));
+        candidates.push(this.pointAtFraction(leg.geometry, 0.65));
+      }
+    }
+    const pts = transitPts.length >= 2 ? transitPts : this.collectItineraryPoints(alt);
+    if (pts.length === 0) return null;
+    if (pts.length === 1) return pts[0];
+
+    const fractions = [0.2, 0.28, 0.36, 0.44, 0.56, 0.64, 0.72, 0.8];
+    for (const f of fractions) {
+      candidates.push(this.pointAtFraction(pts, f));
+    }
+
+    let bestPt = candidates[altIndex % candidates.length];
+    let bestScore = -1;
+
+    for (const cand of candidates) {
+      let minRefDist = refPoints.length > 0 ? Number.POSITIVE_INFINITY : 0.01;
+      const step = Math.max(1, Math.floor(refPoints.length / 80));
+      for (let i = 0; i < refPoints.length; i += step) {
+        const d = Math.hypot(cand[0] - refPoints[i][0], cand[1] - refPoints[i][1]);
+        if (d < minRefDist) minRefDist = d;
+      }
+
+      let minAvoidDist = avoidPoints.length > 0 ? Number.POSITIVE_INFINITY : 0.03;
+      for (const ap of avoidPoints) {
+        const d = Math.hypot(cand[0] - ap[0], cand[1] - ap[1]);
+        if (d < minAvoidDist) minAvoidDist = d;
+      }
+
+      const score = minRefDist * 2.5 + Math.min(minAvoidDist, 0.04) * 3.0;
+      if (score > bestScore) {
+        bestScore = score;
+        bestPt = cand;
+      }
+    }
+
+    return bestPt;
+  }
+
+  private pointAtFraction(
+    points: [number, number][],
+    fraction: number,
+  ): [number, number] {
+    if (points.length === 1) return points[0];
+    let total = 0;
+    for (let i = 1; i < points.length; i++) {
+      total += Math.hypot(
+        points[i][0] - points[i - 1][0],
+        points[i][1] - points[i - 1][1],
+      );
+    }
+    const target = total * fraction;
+    let acc = 0;
+    for (let i = 1; i < points.length; i++) {
+      const seg = Math.hypot(
+        points[i][0] - points[i - 1][0],
+        points[i][1] - points[i - 1][1],
+      );
+      if (acc + seg >= target && seg > 0) {
+        const t = (target - acc) / seg;
+        return [
+          points[i - 1][0] + (points[i][0] - points[i - 1][0]) * t,
+          points[i - 1][1] + (points[i][1] - points[i - 1][1]) * t,
+        ];
+      }
+      acc += seg;
+    }
+    return points[Math.floor(points.length * fraction)];
+  }
+
+  private fitItinerariesBounds(itineraries: Itinerary[]): void {
+    const allPoints: [number, number][] = [];
+    for (const itinerary of itineraries) {
+      for (const leg of itinerary.legs) {
+        allPoints.push(...leg.geometry);
+      }
     }
     if (allPoints.length >= 2) {
       this.fitBoundsWithPanels(L.latLngBounds(allPoints));
@@ -478,30 +792,7 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
   }
 
   private polylineMidpoint(points: [number, number][]): [number, number] {
-    if (points.length === 1) return points[0];
-    let total = 0;
-    for (let i = 1; i < points.length; i++) {
-      const dLat = points[i][0] - points[i - 1][0];
-      const dLon = points[i][1] - points[i - 1][1];
-      total += Math.hypot(dLat, dLon);
-    }
-    const half = total / 2;
-    let acc = 0;
-    for (let i = 1; i < points.length; i++) {
-      const seg = Math.hypot(
-        points[i][0] - points[i - 1][0],
-        points[i][1] - points[i - 1][1],
-      );
-      if (acc + seg >= half && seg > 0) {
-        const t = (half - acc) / seg;
-        return [
-          points[i - 1][0] + (points[i][0] - points[i - 1][0]) * t,
-          points[i - 1][1] + (points[i][1] - points[i - 1][1]) * t,
-        ];
-      }
-      acc += seg;
-    }
-    return points[Math.floor(points.length / 2)];
+    return this.pointAtFraction(points, 0.5);
   }
 
   private buildLegPopup(leg: TripLeg): string {

@@ -3,12 +3,14 @@
     [origin]="origin()"
     [destination]="destination()"
     [geoState]="geoState()"
+    [itineraries]="itineraries()"
     [selectedItinerary]="selectedItinerary()"
     [focusedLegId]="focusedLegId()"
     [panelCollapsed]="panelCollapsed()"
     [isMobilePortrait]="isMobilePortrait()"
     [sheetTall]="sheetTall()"
     (legClicked)="onLegFocused($event)"
+    (itineraryClicked)="selectItinerary($event)"
     (locateClicked)="retryGeolocation()"
   />
 
