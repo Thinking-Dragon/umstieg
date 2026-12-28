@@ -46,15 +46,38 @@ function currentLocalTimeInput(): string {
   return `${hh}:${mm}`;
 }
 
-function timeInputToIso(hhmm: string): string {
+function formatZoneOffset(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    timeZoneName: 'shortOffset',
+  }).formatToParts(date);
+  const raw = parts.find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
+  const m = /^GMT([+-])(\d{1,2})(?::?(\d{2}))?$/.exec(raw);
+  if (!m) {
+    return timeZone === 'America/Toronto' ? '-05:00' : '+01:00';
+  }
+  return `${m[1]}${m[2].padStart(2, '0')}:${(m[3] ?? '00').padStart(2, '0')}`;
+}
+
+function timeInputToIso(hhmm: string, originLon: number): string {
+  const tz = originLon < -20 ? 'America/Toronto' : 'Europe/Zurich';
   const now = new Date();
+  const dateParts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(now);
+  const y = dateParts.find((p) => p.type === 'year')?.value ?? '2026';
+  const mo = dateParts.find((p) => p.type === 'month')?.value ?? '12';
+  const da = dateParts.find((p) => p.type === 'day')?.value ?? '27';
   const [hStr, mStr] = hhmm.split(':');
   const h = Number(hStr);
   const m = Number(mStr);
-  if (!Number.isNaN(h) && !Number.isNaN(m)) {
-    now.setHours(h, m, 0, 0);
-  }
-  return now.toISOString();
+  const hh = Number.isNaN(h) ? '08' : String(h).padStart(2, '0');
+  const mm = Number.isNaN(m) ? '30' : String(m).padStart(2, '0');
+  const offset = formatZoneOffset(now, tz);
+  return `${y}-${mo}-${da}T${hh}:${mm}:00${offset}`;
 }
 
 @Component({
@@ -207,7 +230,7 @@ export class App implements OnInit, OnDestroy {
             lon: dest.lon,
             stationId: dest.stationId,
           },
-          departureTimeIso: timeInputToIso(depTime),
+          departureTimeIso: timeInputToIso(depTime, orig.lon),
         })
         .subscribe({
           next: (res) => {
@@ -305,8 +328,49 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
+  shiftDepartureMinutes(deltaMinutes: number): void {
+    const [hStr, mStr] = this.departureTime().split(':');
+    const h = Number(hStr);
+    const m = Number(mStr);
+    if (Number.isNaN(h) || Number.isNaN(m)) {
+      this.resetDepartureNow();
+      return;
+    }
+    const total = (((h * 60 + m + deltaMinutes) % 1440) + 1440) % 1440;
+    const nh = String(Math.floor(total / 60)).padStart(2, '0');
+    const nm = String(total % 60).padStart(2, '0');
+    this.departureTime.set(`${nh}:${nm}`);
+  }
+
   resetDepartureNow(): void {
     this.departureTime.set(currentLocalTimeInput());
+  }
+
+  applyPresetRoute(originQuery: string, destQuery: string): void {
+    const origHit = this.locationIndex.search(originQuery, undefined, 1)[0];
+    const destHit = this.locationIndex.search(destQuery, undefined, 1)[0];
+    if (!origHit || !destHit) return;
+    this.userModifiedOrigin = true;
+    this.origin.set({
+      kind: 'station',
+      label: origHit.station.name,
+      subtitle: origHit.station.modes.join(' · ') || 'Transit stop',
+      lat: origHit.station.lat,
+      lon: origHit.station.lon,
+      stationId: origHit.station.id,
+      didok: origHit.station.didok,
+      modes: origHit.station.modes,
+    });
+    this.destination.set({
+      kind: 'station',
+      label: destHit.station.name,
+      subtitle: destHit.station.modes.join(' · ') || 'Transit stop',
+      lat: destHit.station.lat,
+      lon: destHit.station.lon,
+      stationId: destHit.station.id,
+      didok: destHit.station.didok,
+      modes: destHit.station.modes,
+    });
   }
 
   selectItinerary(itinerary: Itinerary): void {
@@ -400,6 +464,10 @@ export class App implements OnInit, OnDestroy {
   }
 
   formatTime(iso: string): string {
+    const match = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}):\d{2}[+-]\d{2}:\d{2}$/.exec(iso);
+    if (match) {
+      return match[1];
+    }
     return new Date(iso).toLocaleTimeString([], {
       hour: '2-digit',
       minute: '2-digit',
@@ -422,5 +490,30 @@ export class App implements OnInit, OnDestroy {
   formatDistance(meters: number): string {
     if (meters < 1000) return `${meters} m`;
     return `${(meters / 1000).toFixed(1)} km`;
+  }
+
+  tripMetaSummary(trip: Itinerary): string {
+    const parts: string[] = [];
+    const xferLabel =
+      trip.transfersCount === 0
+        ? 'Direct'
+        : trip.transfersCount === 1
+          ? '1 transfer'
+          : `${trip.transfersCount} transfers`;
+    if (trip.tag && trip.tag.toLowerCase() !== xferLabel.toLowerCase()) {
+      parts.push(trip.tag);
+    }
+    parts.push(xferLabel);
+    if (trip.totalWalkM > 0) {
+      parts.push(`${this.formatDistance(trip.totalWalkM)} walk`);
+    }
+    return parts.join(' · ');
+  }
+
+  formatFare(trip: Itinerary): string {
+    if (trip.fareEstimateChf <= 0) return '';
+    const lon = trip.legs[0]?.from.lon ?? 8.5;
+    const currency = lon < -20 ? 'CAD' : 'CHF';
+    return `${currency} ${trip.fareEstimateChf.toFixed(2)}`;
   }
 }
