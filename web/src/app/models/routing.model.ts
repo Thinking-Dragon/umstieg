@@ -65,6 +65,30 @@ export interface TransferSegment {
   isStaySeated?: boolean;
 }
 
+export interface PaymentLink {
+  label: string;
+  url: string;
+  kind: string;
+}
+
+export interface TicketingInfo {
+  authority: string;
+  productName: string;
+  currency: string;
+  regularFare: number;
+  reducedFare?: number;
+  reducedLabel?: string;
+  zones: string[];
+  zonesSummary: string;
+  travelDate: string;
+  validFromIso: string;
+  validUntilIso: string;
+  validityLabel: string;
+  isEstimate: boolean;
+  paymentSteps: string[];
+  links: PaymentLink[];
+}
+
 export interface Itinerary {
   id: string;
   tag: string;
@@ -78,6 +102,7 @@ export interface Itinerary {
   legs: TripLeg[];
   transfers: TransferSegment[];
   fareEstimateChf: number;
+  ticketing?: TicketingInfo;
 }
 
 export interface RouteQueryResponse {
