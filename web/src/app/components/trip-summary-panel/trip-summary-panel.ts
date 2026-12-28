@@ -1,21 +1,18 @@
 import { Component, computed, input, output, signal } from '@angular/core';
-import { SbbTransparentButton } from '@sbb-esta/lyne-angular/button';
 import { SbbChipLabel } from '@sbb-esta/lyne-angular/chip-label';
-import { SbbDivider } from '@sbb-esta/lyne-angular/divider';
 import { SbbIcon } from '@sbb-esta/lyne-angular/icon';
 import { SbbJourneyHeader } from '@sbb-esta/lyne-angular/journey-header';
-import { Itinerary, LegMode, TransferSegment } from '../../models/routing.model';
+import {
+  Itinerary,
+  LegMode,
+  TransferSegment,
+  TripLeg,
+} from '../../models/routing.model';
 
 @Component({
   selector: 'app-trip-summary-panel',
   standalone: true,
-  imports: [
-    SbbJourneyHeader,
-    SbbTransparentButton,
-    SbbChipLabel,
-    SbbDivider,
-    SbbIcon,
-  ],
+  imports: [SbbJourneyHeader, SbbChipLabel, SbbIcon],
   templateUrl: './trip-summary-panel.html',
   styleUrl: './trip-summary-panel.css',
 })
@@ -23,7 +20,6 @@ export class TripSummaryPanelComponent {
   readonly itinerary = input.required<Itinerary>();
   readonly focusedLegId = input<string | null>(null);
 
-  readonly back = output<void>();
   readonly legSelected = output<string | null>();
 
   readonly expandedLegs = signal<Record<string, boolean>>({});
@@ -38,6 +34,27 @@ export class TripSummaryPanelComponent {
     return legs[legs.length - 1]?.to.name ?? 'Destination';
   });
 
+  readonly summaryFacts = computed(() => {
+    const it = this.itinerary();
+    const parts: string[] = [];
+    parts.push(
+      it.transfersCount === 0
+        ? 'Direct'
+        : it.transfersCount === 1
+          ? '1 transfer'
+          : `${it.transfersCount} transfers`,
+    );
+    if (it.totalWalkM > 0) {
+      parts.push(`${this.formatDistance(it.totalWalkM)} walk`);
+    }
+    if (it.fareEstimateChf > 0) {
+      const lon = it.legs[0]?.from.lon ?? 8.5;
+      const currency = lon < -20 ? 'CAD' : 'CHF';
+      parts.push(`${currency} ${it.fareEstimateChf.toFixed(2)}`);
+    }
+    return parts.join(' · ');
+  });
+
   getTransferAfter(legId: string): TransferSegment | undefined {
     return this.itinerary().transfers.find((t) => t.afterLegId === legId);
   }
@@ -47,10 +64,36 @@ export class TripSummaryPanelComponent {
     this.legSelected.emit(next);
   }
 
+  clearFocus(): void {
+    this.legSelected.emit(null);
+  }
+
   toggleStops(legId: string, event: MouseEvent): void {
     event.stopPropagation();
     const cur = this.expandedLegs();
     this.expandedLegs.set({ ...cur, [legId]: !cur[legId] });
+  }
+
+  formatLegMeta(leg: TripLeg): string {
+    const parts = [
+      this.formatDuration(leg.durationSec),
+      this.formatDistance(leg.distanceM),
+    ];
+    if (leg.operator) {
+      parts.push(leg.operator);
+    }
+    return parts.join(' · ');
+  }
+
+  formatTransferMeta(xfer: TransferSegment): string {
+    const parts = [this.formatDuration(xfer.durationSec)];
+    if (xfer.walkDistanceM > 0) {
+      parts.push(`${this.formatDistance(xfer.walkDistanceM)} walk`);
+    }
+    if (xfer.fromPlatform && xfer.toPlatform) {
+      parts.push(`${xfer.fromPlatform} → ${xfer.toPlatform}`);
+    }
+    return parts.join(' · ');
   }
 
   modeIcon(mode: LegMode): string {
@@ -74,6 +117,10 @@ export class TripSummaryPanelComponent {
   }
 
   formatTime(iso: string): string {
+    const match = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}):\d{2}[+-]\d{2}:\d{2}$/.exec(iso);
+    if (match) {
+      return match[1];
+    }
     return new Date(iso).toLocaleTimeString([], {
       hour: '2-digit',
       minute: '2-digit',

@@ -4,20 +4,6 @@
   aria-label="Selected trip summary"
 >
   <div class="summary-header">
-    <div class="summary-nav-row">
-      <sbb-transparent-button
-        id="summary-back-btn"
-        iconName="arrow-left-small"
-        size="s"
-        aria-label="Return to route selector and trip list"
-        (click)="back.emit()"
-      >
-        All trips
-      </sbb-transparent-button>
-
-      <sbb-chip-label color="charcoal" size="xxs">{{ itinerary().tag }}</sbb-chip-label>
-    </div>
-
     <sbb-journey-header
       class="summary-journey-header"
       [origin]="originLabel()"
@@ -37,30 +23,18 @@
       </sbb-chip-label>
     </div>
 
-    <sbb-divider></sbb-divider>
-
-    <div class="summary-metrics">
-      <div class="metric-item">
-        <span class="metric-label">Transfers</span>
-        <span class="metric-value tabular-nums">
-          {{ itinerary().transfersCount === 0 ? 'Direct' : itinerary().transfersCount }}
-        </span>
-      </div>
-      <div class="metric-item">
-        <span class="metric-label">Walking</span>
-        <span class="metric-value tabular-nums">
-          {{ formatDuration(itinerary().totalWalkSec) }} · {{ formatDistance(itinerary().totalWalkM) }}
-        </span>
-      </div>
-      <div class="metric-item">
-        <span class="metric-label">Est. Fare</span>
-        <span class="metric-value tabular-nums">
-          CHF {{ itinerary().fareEstimateChf.toFixed(2) }}
-        </span>
-      </div>
+    <div class="summary-facts-row tabular-nums">
+      <span class="summary-facts">{{ summaryFacts() }}</span>
+      @if (focusedLegId() !== null) {
+        <button
+          type="button"
+          class="focus-reset-btn"
+          (click)="clearFocus()"
+        >
+          Full route
+        </button>
+      }
     </div>
-
-    <p class="summary-hint">Click any leg below to focus it on the map.</p>
   </div>
 
   <div class="summary-timeline">
@@ -103,11 +77,11 @@
             }
           </div>
 
-          <div class="leg-meta-card">
-            <div class="leg-meta-top">
+          <div class="leg-detail">
+            <div class="leg-detail-top">
               <span
                 class="leg-badge"
-                [style.background]="leg.mode === 'walk' ? 'var(--bg-elevated)' : leg.color"
+                [style.background]="leg.mode === 'walk' ? 'var(--bg-subtle)' : leg.color"
                 [style.color]="leg.mode === 'walk' ? 'var(--ink-primary)' : '#ffffff'"
                 [class.leg-badge--walk]="leg.mode === 'walk'"
               >
@@ -121,14 +95,8 @@
               }
             </div>
 
-            <div class="leg-meta-bottom tabular-nums">
-              <span>{{ formatDuration(leg.durationSec) }}</span>
-              <span>·</span>
-              <span>{{ formatDistance(leg.distanceM) }}</span>
-              @if (leg.operator) {
-                <span>·</span>
-                <span>{{ leg.operator }}</span>
-              }
+            <div class="leg-meta-line tabular-nums">
+              {{ formatLegMeta(leg) }}
             </div>
 
             @if (leg.intermediateStops.length > 0) {
@@ -138,7 +106,7 @@
                 (click)="toggleStops(leg.id, $event)"
               >
                 <span>
-                  {{ leg.intermediateStops.length }} intermediate
+                  {{ leg.intermediateStops.length }}
                   {{ leg.intermediateStops.length === 1 ? 'stop' : 'stops' }}
                 </span>
                 <sbb-icon
@@ -176,16 +144,16 @@
       </div>
 
       @if (getTransferAfter(leg.id); as xfer) {
-        <div class="transfer-strip">
-          <sbb-icon name="arrows-left-right-small" class="transfer-icon"></sbb-icon>
-          <div class="transfer-text">
-            <strong>Transfer at {{ xfer.stationName }}</strong>
-            <span class="tabular-nums">
-              {{ formatDuration(xfer.durationSec) }} · Walk {{ formatDistance(xfer.walkDistanceM) }}
-              @if (xfer.fromPlatform && xfer.toPlatform) {
-                · {{ xfer.fromPlatform }} &rarr; {{ xfer.toPlatform }}
-              }
-            </span>
+        <div class="transfer-row">
+          <div class="transfer-rail" aria-hidden="true">
+            <span class="transfer-connector"></span>
+          </div>
+          <div class="transfer-body">
+            <sbb-icon name="arrows-left-right-small" class="transfer-icon"></sbb-icon>
+            <div class="transfer-text">
+              <strong>Transfer at {{ xfer.stationName }}</strong>
+              <span class="tabular-nums">{{ formatTransferMeta(xfer) }}</span>
+            </div>
           </div>
         </div>
       }
