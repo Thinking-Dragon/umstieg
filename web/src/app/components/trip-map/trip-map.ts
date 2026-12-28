@@ -301,10 +301,10 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
           [destination.lat, destination.lon],
         ]);
         this.fitBoundsWithPanels(bounds);
-      } else if (origin && origin.kind === 'station') {
-        this.map.flyTo([origin.lat, origin.lon], 12, { duration: 0.65 });
+      } else if (origin && origin.kind !== 'current_location') {
+        this.map.flyTo([origin.lat, origin.lon], 13, { duration: 0.65 });
       } else if (destination) {
-        this.map.flyTo([destination.lat, destination.lon], 12, { duration: 0.65 });
+        this.map.flyTo([destination.lat, destination.lon], 13, { duration: 0.65 });
       }
     }
   }
