@@ -82,7 +82,7 @@ export interface Itinerary {
 
 export interface RouteQueryResponse {
   queryId: string;
-  source: 'mock' | 'backend';
+  source: 'backend';
   computedAtIso: string;
   itineraries: Itinerary[];
 }
