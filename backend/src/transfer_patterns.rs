@@ -4,6 +4,7 @@ use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Offset, Timelike, Utc};
+use chrono_tz::America::Toronto;
 use chrono_tz::Europe::Zurich;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
@@ -14,7 +15,7 @@ use crate::model::{
     TripLeg, haversine_m, mode_api_slug, mode_default_color, mode_display_label,
 };
 
-const TP_SNAPSHOT_MAGIC: &[u8; 8] = b"UMSTTP02";
+const TP_SNAPSHOT_MAGIC: &[u8; 8] = b"UMSTTP03";
 const INF_TIME: u32 = u32::MAX / 2;
 const NO_NODE: u32 = u32::MAX;
 const MAX_HUB_PARENTS: usize = 3;
@@ -451,7 +452,7 @@ pub fn earliest_direct_connection(
 fn find_reference_day(net: &TransitNetwork) -> usize {
     let mut best_day = 2usize;
     let mut best_count = 0usize;
-    for d in 0..30 {
+    for d in 0..20 {
         let mut active = 0usize;
         for svc in &net.services {
             if svc.is_active(d) {
@@ -969,15 +970,36 @@ impl TransferPatternIndex {
         let mut hub_stations = Vec::with_capacity(requested_hubs);
         let mut station_to_hub = vec![u16::MAX; n_stations];
 
+        let mut east_candidates = Vec::new();
+        let mut west_candidates = Vec::new();
         for &st_id in &net.rank_order {
-            if hub_stations.len() >= requested_hubs {
-                break;
-            }
             if !net.station_patterns_slice(st_id).is_empty() {
-                let hidx = hub_stations.len() as u16;
-                hub_stations.push(st_id);
-                station_to_hub[st_id as usize] = hidx;
+                if net.stations[st_id as usize].lon < -20.0 {
+                    west_candidates.push(st_id);
+                } else {
+                    east_candidates.push(st_id);
+                }
             }
+        }
+
+        let (west_quota, east_quota) = if west_candidates.is_empty() {
+            (0, requested_hubs)
+        } else if east_candidates.is_empty() {
+            (requested_hubs, 0)
+        } else {
+            let w = (requested_hubs / 3).min(west_candidates.len());
+            (w, requested_hubs - w)
+        };
+
+        for &st_id in east_candidates.iter().take(east_quota) {
+            let hidx = hub_stations.len() as u16;
+            hub_stations.push(st_id);
+            station_to_hub[st_id as usize] = hidx;
+        }
+        for &st_id in west_candidates.iter().take(west_quota) {
+            let hidx = hub_stations.len() as u16;
+            hub_stations.push(st_id);
+            station_to_hub[st_id as usize] = hidx;
         }
 
         let num_hubs = hub_stations.len();
@@ -1124,7 +1146,7 @@ impl TransferPatternIndex {
         rt_delays: &FxHashMap<u32, RealtimeTripDelay>,
     ) -> Vec<Itinerary> {
         let (day_idx, dep_s, service_date, tz_offset_s) =
-            parse_departure_fast(net, &req.departure_time_iso);
+            parse_departure_fast(net, &req.departure_time_iso, req.origin.lon);
         let direct_dist_m = haversine_m(
             req.origin.lat,
             req.origin.lon,
@@ -2015,7 +2037,17 @@ fn reconstruct_itinerary(
     }
 
     let km = total_transit_dist_m / 1000.0;
-    let fare = ((3.0 + km * 0.29).min(118.0) * 10.0).round() / 10.0;
+    let fare = if req.origin.lon < -20.0 {
+        if km <= 14.0 {
+            3.75
+        } else if km <= 28.0 {
+            4.75
+        } else {
+            6.75
+        }
+    } else {
+        ((3.0 + km * 0.29).min(118.0) * 10.0).round() / 10.0
+    };
 
     Some(Itinerary {
         id: String::new(),
@@ -2121,7 +2153,11 @@ fn parse_4_digits(b: &[u8], off: usize) -> Option<i32> {
     Some(a * 100 + c)
 }
 
-fn parse_departure_fast(net: &TransitNetwork, iso: &str) -> (usize, u32, NaiveDate, i32) {
+fn parse_departure_fast(
+    net: &TransitNetwork,
+    iso: &str,
+    origin_lon: f64,
+) -> (usize, u32, NaiveDate, i32) {
     let epoch = NaiveDate::parse_from_str(&net.epoch_start_date, "%Y-%m-%d")
         .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2026, 12, 13).unwrap());
     let b = iso.as_bytes();
@@ -2145,17 +2181,20 @@ fn parse_departure_fast(net: &TransitNetwork, iso: &str) -> (usize, u32, NaiveDa
                 if tail == b"+01:00" || tail == b"+02:00" {
                     let off_s = if tail[2] == b'2' { 7200 } else { 3600 };
                     (nd, h * 3600 + mi * 60 + se, off_s)
+                } else if tail == b"-05:00" || tail == b"-04:00" {
+                    let off_s = if tail[2] == b'4' { -14_400 } else { -18_000 };
+                    (nd, h * 3600 + mi * 60 + se, off_s)
                 } else {
-                    parse_departure_fallback(iso)
+                    parse_departure_fallback(iso, origin_lon)
                 }
             } else {
-                parse_departure_fallback(iso)
+                parse_departure_fallback(iso, origin_lon)
             }
         } else {
-            parse_departure_fallback(iso)
+            parse_departure_fallback(iso, origin_lon)
         }
     } else {
-        parse_departure_fallback(iso)
+        parse_departure_fallback(iso, origin_lon)
     };
 
     let diff = (date - epoch).num_days();
@@ -2172,15 +2211,23 @@ fn parse_departure_fast(net: &TransitNetwork, iso: &str) -> (usize, u32, NaiveDa
     (day_idx, dep_s, date, tz_offset_s)
 }
 
-fn parse_departure_fallback(iso: &str) -> (NaiveDate, u32, i32) {
+fn parse_departure_fallback(iso: &str, origin_lon: f64) -> (NaiveDate, u32, i32) {
     let dt_utc = DateTime::parse_from_rfc3339(iso)
         .map(|d| d.with_timezone(&Utc))
         .unwrap_or_else(|_| Utc::now());
-    let local = dt_utc.with_timezone(&Zurich);
-    let date = local.date_naive();
-    let dep_s = local.hour() * 3600 + local.minute() * 60 + local.second();
-    let tz_offset_s = local.offset().fix().local_minus_utc();
-    (date, dep_s, tz_offset_s)
+    if origin_lon < -20.0 {
+        let local = dt_utc.with_timezone(&Toronto);
+        let date = local.date_naive();
+        let dep_s = local.hour() * 3600 + local.minute() * 60 + local.second();
+        let tz_offset_s = local.offset().fix().local_minus_utc();
+        (date, dep_s, tz_offset_s)
+    } else {
+        let local = dt_utc.with_timezone(&Zurich);
+        let date = local.date_naive();
+        let dep_s = local.hour() * 3600 + local.minute() * 60 + local.second();
+        let tz_offset_s = local.offset().fix().local_minus_utc();
+        (date, dep_s, tz_offset_s)
+    }
 }
 
 #[inline(always)]
