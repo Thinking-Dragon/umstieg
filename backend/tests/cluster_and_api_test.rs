@@ -311,6 +311,7 @@ async fn three_node_quorium_cluster_and_http_api() {
         release_v2_dir.path().to_path_buf(),
         net_v1.clone(),
         tp_v1.clone(),
+        None,
         Arc::new(RouteCache::new(1024, Duration::from_secs(60))),
         n1.clone(),
         true,
@@ -322,6 +323,7 @@ async fn three_node_quorium_cluster_and_http_api() {
         release_v2_dir.path().to_path_buf(),
         net_v1,
         tp_v1,
+        None,
         Arc::new(RouteCache::new(1024, Duration::from_secs(60))),
         n2.clone(),
         true,
@@ -432,3 +434,35 @@ async fn three_node_quorium_cluster_and_http_api() {
     n2.shutdown().await;
     n3.shutdown().await;
 }
+
+#[test]
+fn walk_graph_follows_street_corner() {
+    use umstieg_backend::walk_graph::{NO_GEOM, WalkChunk, WalkGraph};
+
+    let chunk = WalkChunk {
+        node_lats: vec![45.5000, 45.5000, 45.5020],
+        node_lons: vec![-73.5700, -73.5680, -73.5680],
+        edge_u: vec![0, 1],
+        edge_v: vec![1, 2],
+        edge_dist_dm: vec![1560, 2220],
+        edge_cost_dm: vec![1560, 2220],
+        edge_geom_id: vec![0, NO_GEOM],
+        geom_offsets: vec![0, 1],
+        geom_lats: vec![45.5001],
+        geom_lons: vec![-73.5690],
+    };
+
+    let graph = WalkGraph::from_chunks(vec![chunk]);
+    let dir = tempdir().unwrap();
+    let snap = dir.path().join("umstieg_walk_graph.bin");
+    graph.save_snapshot(&snap).unwrap();
+    let loaded = WalkGraph::load_snapshot(&snap).unwrap();
+
+    let path = loaded
+        .route_street(45.5000, -73.5700, 45.5020, -73.5680, 5000.0)
+        .expect("street path found");
+    assert!(path.geometry.len() >= 4);
+    assert!(path.distance_m > 340);
+    assert!(path.distance_m < 420);
+}
+
