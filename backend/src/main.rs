@@ -66,7 +66,7 @@ struct Args {
     #[arg(long, env = "UMSTIEG_CACHE_TTL_SECS", default_value_t = 600)]
     cache_ttl_secs: u64,
 
-    #[arg(long, env = "UMSTIEG_ENABLE_L2_CACHE", default_value_t = true)]
+    #[arg(long, env = "UMSTIEG_ENABLE_L2_CACHE", default_value_t = false)]
     enable_l2_cache: bool,
 
     #[arg(long, env = "UMSTIEG_SYNC_POLL_SECS", default_value_t = 5)]
@@ -85,6 +85,46 @@ async fn resolve_advertise(raw: Option<&str>) -> Option<SocketAddr> {
         return Some(addr);
     }
     tokio::net::lookup_host(s).await.ok()?.next()
+}
+
+fn prepare_quorium_data_dir(data_dir: &PathBuf, advertise: Option<SocketAddr>) {
+    let Some(addr) = advertise else {
+        return;
+    };
+    let marker = data_dir.join(".advertise_addr");
+    let current = addr.to_string();
+    let prev = std::fs::read_to_string(&marker).ok();
+    let changed = match prev.as_deref().map(str::trim) {
+        Some(old) => old != current,
+        None => std::fs::read_dir(data_dir)
+            .map(|rd| {
+                rd.flatten()
+                    .any(|e| e.file_name().to_str() != Some("lost+found"))
+            })
+            .unwrap_or(false),
+    };
+    if changed {
+        if let Ok(entries) = std::fs::read_dir(data_dir) {
+            for entry in entries.flatten() {
+                if entry.file_name().to_str() == Some("lost+found") {
+                    continue;
+                }
+                let p = entry.path();
+                if p.is_dir() {
+                    let _ = std::fs::remove_dir_all(&p);
+                } else {
+                    let _ = std::fs::remove_file(&p);
+                }
+            }
+        }
+        tracing::info!(
+            advertise = %current,
+            prev = prev.as_deref().unwrap_or("none"),
+            "reset stale quorium state for updated pod advertise address"
+        );
+    }
+    let _ = std::fs::create_dir_all(data_dir);
+    let _ = std::fs::write(&marker, &current);
 }
 
 #[tokio::main]
@@ -116,6 +156,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let advertise = resolve_advertise(args.quorium_advertise.as_deref()).await;
+    if !args.single_node {
+        prepare_quorium_data_dir(&args.data_dir, advertise);
+    }
     let cluster = ClusterNode::start(ClusterConfig {
         data_dir: args.data_dir,
         bind: args.quorium_bind,
