@@ -31,6 +31,10 @@ const BASEMAP_URLS = {
 } as const;
 
 function fmtTime(iso: string): string {
+  const match = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}):\d{2}[+-]\d{2}:\d{2}$/.exec(iso);
+  if (match) {
+    return match[1];
+  }
   const d = new Date(iso);
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
 }
@@ -238,7 +242,9 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     if (!this.destination() && !this.selectedItinerary()) {
       const inSwitzRegion =
         geo.lat >= 45.4 && geo.lat <= 48.2 && geo.lon >= 5.5 && geo.lon <= 11.0;
-      if (inSwitzRegion) {
+      const inMontrealRegion =
+        geo.lat >= 44.9 && geo.lat <= 46.2 && geo.lon >= -74.6 && geo.lon <= -72.8;
+      if (inSwitzRegion || inMontrealRegion) {
         this.map.flyTo([geo.lat, geo.lon], 12, { duration: 0.8 });
       }
     }
@@ -342,6 +348,19 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
         .addTo(this.routeLayer);
 
       this.legPolylines.set(leg.id, line);
+
+      if (leg.mode !== 'walk' && leg.lineShortName && leg.distanceM >= 1500) {
+        const mid = this.polylineMidpoint(leg.geometry);
+        const badgeIcon = L.divIcon({
+          className: 'umstieg-map-line-badge-wrap',
+          html: `<span class="umstieg-map-line-badge" style="background:${escapeHtml(strokeColor)};opacity:${dimmed ? '0.4' : '1'}">${escapeHtml(leg.lineShortName)}</span>`,
+          iconSize: [0, 0],
+          iconAnchor: [0, 0],
+        });
+        L.marker(mid, { icon: badgeIcon, zIndexOffset: 650 })
+          .on('click', () => this.legClicked.emit(leg.id))
+          .addTo(this.routeLayer);
+      }
 
       for (const stop of leg.intermediateStops) {
         const stopIcon = L.divIcon({
@@ -450,6 +469,33 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
       maxZoom: 15,
       animate: true,
     });
+  }
+
+  private polylineMidpoint(points: [number, number][]): [number, number] {
+    if (points.length === 1) return points[0];
+    let total = 0;
+    for (let i = 1; i < points.length; i++) {
+      const dLat = points[i][0] - points[i - 1][0];
+      const dLon = points[i][1] - points[i - 1][1];
+      total += Math.hypot(dLat, dLon);
+    }
+    const half = total / 2;
+    let acc = 0;
+    for (let i = 1; i < points.length; i++) {
+      const seg = Math.hypot(
+        points[i][0] - points[i - 1][0],
+        points[i][1] - points[i - 1][1],
+      );
+      if (acc + seg >= half && seg > 0) {
+        const t = (half - acc) / seg;
+        return [
+          points[i - 1][0] + (points[i][0] - points[i - 1][0]) * t,
+          points[i - 1][1] + (points[i][1] - points[i - 1][1]) * t,
+        ];
+      }
+      acc += seg;
+    }
+    return points[Math.floor(points.length / 2)];
   }
 
   private buildLegPopup(leg: TripLeg): string {
