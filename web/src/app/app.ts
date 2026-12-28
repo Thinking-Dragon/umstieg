@@ -40,6 +40,14 @@ interface PearlNodeSpec {
   departure: string | null;
 }
 
+function currentLocalDateInput(): string {
+  const now = new Date();
+  const y = String(now.getFullYear());
+  const mo = String(now.getMonth() + 1).padStart(2, '0');
+  const da = String(now.getDate()).padStart(2, '0');
+  return `${y}-${mo}-${da}`;
+}
+
 function currentLocalTimeInput(): string {
   const now = new Date();
   const hh = String(now.getHours()).padStart(2, '0');
@@ -60,25 +68,54 @@ function formatZoneOffset(date: Date, timeZone: string): string {
   return `${m[1]}${m[2].padStart(2, '0')}:${(m[3] ?? '00').padStart(2, '0')}`;
 }
 
-function timeInputToIso(hhmm: string, originLon: number): string {
+function dateTimeInputToIso(ymd: string, hhmm: string, originLon: number): string {
   const tz = originLon < -20 ? 'America/Toronto' : 'Europe/Zurich';
-  const now = new Date();
-  const dateParts = new Intl.DateTimeFormat('en-CA', {
-    timeZone: tz,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).formatToParts(now);
-  const y = dateParts.find((p) => p.type === 'year')?.value ?? '2026';
-  const mo = dateParts.find((p) => p.type === 'month')?.value ?? '12';
-  const da = dateParts.find((p) => p.type === 'day')?.value ?? '27';
+  const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  let y: string;
+  let mo: string;
+  let da: string;
+  let refDate = new Date();
+  if (dateMatch) {
+    y = dateMatch[1];
+    mo = dateMatch[2];
+    da = dateMatch[3];
+    refDate = new Date(Number(y), Number(mo) - 1, Number(da), 12, 0, 0);
+  } else {
+    const dateParts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(refDate);
+    y = dateParts.find((p) => p.type === 'year')?.value ?? '2026';
+    mo = dateParts.find((p) => p.type === 'month')?.value ?? '12';
+    da = dateParts.find((p) => p.type === 'day')?.value ?? '28';
+  }
   const [hStr, mStr] = hhmm.split(':');
   const h = Number(hStr);
   const m = Number(mStr);
   const hh = Number.isNaN(h) ? '08' : String(h).padStart(2, '0');
   const mm = Number.isNaN(m) ? '30' : String(m).padStart(2, '0');
-  const offset = formatZoneOffset(now, tz);
+  const offset = formatZoneOffset(refDate, tz);
   return `${y}-${mo}-${da}T${hh}:${mm}:00${offset}`;
+}
+
+function formatReadableDate(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return ymd;
+  const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (Number.isNaN(dt.getTime())) return ymd;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((dt.getTime() - today.getTime()) / 86400000);
+  const formatted = dt.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+  if (diffDays === 0) return `Today · ${formatted}`;
+  if (diffDays === 1) return `Tomorrow · ${formatted}`;
+  return formatted;
 }
 
 @Component({
@@ -113,7 +150,11 @@ export class App implements OnInit, OnDestroy {
 
   readonly origin = signal<SelectedPlace | null>(null);
   readonly destination = signal<SelectedPlace | null>(null);
+  readonly departureDate = signal<string>(currentLocalDateInput());
   readonly departureTime = signal<string>(currentLocalTimeInput());
+  readonly departureDateLabel = computed(() =>
+    formatReadableDate(this.departureDate()),
+  );
 
   readonly isRouting = signal<boolean>(false);
   readonly routingError = signal<string | null>(null);
@@ -206,6 +247,7 @@ export class App implements OnInit, OnDestroy {
     effect(() => {
       const orig = this.origin();
       const dest = this.destination();
+      const depDate = this.departureDate();
       const depTime = this.departureTime();
 
       this.routeSub?.unsubscribe();
@@ -241,7 +283,7 @@ export class App implements OnInit, OnDestroy {
             lon: dest.lon,
             stationId: dest.stationId,
           },
-          departureTimeIso: timeInputToIso(depTime, orig.lon),
+          departureTimeIso: dateTimeInputToIso(depDate, depTime, orig.lon),
         })
         .subscribe({
           next: (res) => {
@@ -333,6 +375,13 @@ export class App implements OnInit, OnDestroy {
     this.destination.set(prevOrig);
   }
 
+  onDepartureDateChange(event: Event): void {
+    const val = (event.target as HTMLInputElement).value;
+    if (val) {
+      this.departureDate.set(val);
+    }
+  }
+
   onDepartureTimeChange(event: Event): void {
     const val = (event.target as HTMLInputElement).value;
     if (val) {
@@ -348,13 +397,26 @@ export class App implements OnInit, OnDestroy {
       this.resetDepartureNow();
       return;
     }
-    const total = (((h * 60 + m + deltaMinutes) % 1440) + 1440) % 1440;
+    const rawTotal = h * 60 + m + deltaMinutes;
+    const dayShift = Math.floor(rawTotal / 1440);
+    const total = ((rawTotal % 1440) + 1440) % 1440;
     const nh = String(Math.floor(total / 60)).padStart(2, '0');
     const nm = String(total % 60).padStart(2, '0');
     this.departureTime.set(`${nh}:${nm}`);
+    if (dayShift !== 0) {
+      const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(this.departureDate());
+      if (dm) {
+        const dt = new Date(Number(dm[1]), Number(dm[2]) - 1, Number(dm[3]) + dayShift);
+        const y = String(dt.getFullYear());
+        const mo = String(dt.getMonth() + 1).padStart(2, '0');
+        const da = String(dt.getDate()).padStart(2, '0');
+        this.departureDate.set(`${y}-${mo}-${da}`);
+      }
+    }
   }
 
   resetDepartureNow(): void {
+    this.departureDate.set(currentLocalDateInput());
     this.departureTime.set(currentLocalTimeInput());
   }
 
@@ -522,7 +584,34 @@ export class App implements OnInit, OnDestroy {
     return parts.join(' · ');
   }
 
+  tripZonesChip(trip: Itinerary): string {
+    const zones = trip.ticketing?.zones ?? [];
+    if (zones.length === 0) return '';
+    if (zones[0] === 'Direct Traffic') {
+      return 'Direct Traffic';
+    }
+    if (zones.every((z) => z.startsWith('Zone '))) {
+      const letters = zones.map((z) => z.slice(5));
+      return letters.length === 1 ? `Zone ${letters[0]}` : `Zones ${letters.join('+')}`;
+    }
+    const firstPrefix = zones[0].split(' ')[0];
+    if (zones.every((z) => z.startsWith(`${firstPrefix} `))) {
+      const nums = zones.map((z) => z.slice(firstPrefix.length + 1));
+      if (nums.length <= 3) {
+        return `${firstPrefix} ${nums.join('+')}`;
+      }
+      return `${firstPrefix} ${nums.length} zones`;
+    }
+    return zones.slice(0, 2).join(' + ');
+  }
+
   formatFare(trip: Itinerary): string {
+    const ticket = trip.ticketing;
+    if (ticket) {
+      if (ticket.regularFare <= 0) return '';
+      const prefix = ticket.isEstimate ? '~' : '';
+      return `${prefix}${ticket.currency} ${ticket.regularFare.toFixed(2)}`;
+    }
     if (trip.fareEstimateChf <= 0) return '';
     const lon = trip.legs[0]?.from.lon ?? 8.5;
     const currency = lon < -20 ? 'CAD' : 'CHF';

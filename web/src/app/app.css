@@ -185,38 +185,61 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px;
   padding: 0 14px 10px;
   flex-shrink: 0;
 }
 
-.time-field {
+.datetime-field {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 4px 10px;
+  gap: 5px;
+  padding: 4px 8px;
   border-radius: var(--radius-sm);
   background: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
 }
 
-.time-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--ink-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+.date-wrap,
+.time-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 
+.datetime-icon {
+  --sbb-icon-svg-width: 14px;
+  --sbb-icon-svg-height: 14px;
+  color: var(--ink-muted);
+  flex-shrink: 0;
+}
+
+.datetime-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border-strong);
+  flex-shrink: 0;
+}
+
+.date-input,
 .time-input {
   border: none;
   background: transparent;
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ink-primary);
   outline: none;
   padding: 0;
+}
+
+.date-input {
+  max-width: 108px;
+}
+
+.time-input {
+  max-width: 72px;
 }
 
 .time-stepper {
@@ -309,6 +332,12 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--ink-muted);
+}
+
+.results-date {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
 }
 
 .trip-list {
@@ -427,6 +456,24 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.trip-fare-group {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.trip-zone-tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  color: var(--ink-secondary);
 }
 
 .trip-fare {

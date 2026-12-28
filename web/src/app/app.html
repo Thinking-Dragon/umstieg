@@ -140,16 +140,30 @@
         </div>
 
         <div class="time-bar">
-          <label class="time-field" for="departure-time-input">
-            <span class="time-label">Depart</span>
-            <input
-              id="departure-time-input"
-              type="time"
-              class="time-input tabular-nums"
-              [value]="departureTime()"
-              (change)="onDepartureTimeChange($event)"
-            />
-          </label>
+          <div class="datetime-field">
+            <label class="date-wrap" for="departure-date-input" title="Travel date">
+              <sbb-icon name="calendar-small" class="datetime-icon"></sbb-icon>
+              <input
+                id="departure-date-input"
+                type="date"
+                class="date-input tabular-nums"
+                aria-label="Departure date"
+                [value]="departureDate()"
+                (change)="onDepartureDateChange($event)"
+              />
+            </label>
+            <span class="datetime-sep" aria-hidden="true"></span>
+            <label class="time-wrap" for="departure-time-input" title="Departure time">
+              <input
+                id="departure-time-input"
+                type="time"
+                class="time-input tabular-nums"
+                aria-label="Departure time"
+                [value]="departureTime()"
+                (change)="onDepartureTimeChange($event)"
+              />
+            </label>
+          </div>
 
           <div class="time-stepper" role="group" aria-label="Adjust departure time">
             <button
@@ -218,6 +232,7 @@
                 {{ itineraries().length }}
                 {{ itineraries().length === 1 ? 'connection' : 'connections' }}
               </span>
+              <span class="results-date">{{ departureDateLabel() }}</span>
             </div>
 
             <ul class="trip-list" role="listbox" aria-label="Connections">
@@ -276,9 +291,14 @@
 
                     <div class="trip-card-bottom tabular-nums">
                       <span class="trip-meta-text">{{ tripMetaSummary(trip) }}</span>
-                      @if (formatFare(trip); as fare) {
-                        <span class="trip-fare">{{ fare }}</span>
-                      }
+                      <span class="trip-fare-group">
+                        @if (tripZonesChip(trip); as zonesChip) {
+                          <span class="trip-zone-tag">{{ zonesChip }}</span>
+                        }
+                        @if (formatFare(trip); as fare) {
+                          <span class="trip-fare">{{ fare }}</span>
+                        }
+                      </span>
                     </div>
                   </button>
                 </li>
