@@ -2209,6 +2209,7 @@ fn reconstruct_itinerary(
         legs,
         transfers,
         fare_estimate_chf: fare,
+        ticketing: None,
     })
 }
 
@@ -2270,6 +2271,7 @@ fn build_direct_walk_itinerary(
         }],
         transfers: Vec::new(),
         fare_estimate_chf: 0.0,
+        ticketing: None,
     }
 }
 

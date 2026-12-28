@@ -708,6 +708,36 @@ pub struct TransferSegment {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PaymentLink {
+    pub label: String,
+    pub url: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TicketingInfo {
+    pub authority: String,
+    pub product_name: String,
+    pub currency: String,
+    pub regular_fare: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reduced_fare: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reduced_label: Option<String>,
+    pub zones: Vec<String>,
+    pub zones_summary: String,
+    pub travel_date: String,
+    pub valid_from_iso: String,
+    pub valid_until_iso: String,
+    pub validity_label: String,
+    pub is_estimate: bool,
+    pub payment_steps: Vec<String>,
+    pub links: Vec<PaymentLink>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Itinerary {
     pub id: String,
     pub tag: String,
@@ -721,6 +751,8 @@ pub struct Itinerary {
     pub legs: Vec<TripLeg>,
     pub transfers: Vec<TransferSegment>,
     pub fare_estimate_chf: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticketing: Option<TicketingInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
