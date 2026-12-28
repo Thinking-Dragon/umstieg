@@ -65,15 +65,99 @@ def notify_cluster_reload(
         print(f"reload skipped (backend not yet ready, pods will pick up current symlink): {exc}", flush=True)
 
 
+OSM_REGIONS = [
+    (
+        "CH",
+        "switzerland-latest.osm.pbf",
+        "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf",
+        45.75,
+        47.88,
+        5.85,
+        10.60,
+    ),
+    (
+        "CA-QC",
+        "quebec-latest.osm.pbf",
+        "https://download.geofabrik.de/north-america/canada/quebec-latest.osm.pbf",
+        45.15,
+        45.95,
+        -74.35,
+        -73.05,
+    ),
+]
+
+
+def extract_osm_places(
+    extract_bin: str,
+    raw_dir: Path,
+    clean_dir: Path,
+    tmp_dir: Path,
+    skip_fetch: bool,
+) -> None:
+    if not Path(extract_bin).exists():
+        print(f"extract_osm_places binary not found at {extract_bin}, skipping places", flush=True)
+        return
+    places_csv = clean_dir / "places.csv"
+    if places_csv.exists():
+        places_csv.unlink()
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    appended = False
+    try:
+        for region, filename, url, min_lat, max_lat, min_lon, max_lon in OSM_REGIONS:
+            cached = raw_dir / "osm" / filename
+            temp_file = tmp_dir / filename
+            pbf_path = cached
+            downloaded = False
+            if not cached.exists():
+                if skip_fetch:
+                    print(f"[OSM] {cached} missing and UMSTIEG_SKIP_FETCH set, skipping {region}", flush=True)
+                    continue
+                print(f"[OSM] Downloading {url} ...", flush=True)
+                run_cmd(["curl", "-fsSL", "--retry", "3", "-o", str(temp_file), url])
+                pbf_path = temp_file
+                downloaded = True
+            cmd = [
+                extract_bin,
+                "--input",
+                str(pbf_path),
+                "--output",
+                str(places_csv),
+                "--region",
+                region,
+                f"--min-lat={min_lat}",
+                f"--max-lat={max_lat}",
+                f"--min-lon={min_lon}",
+                f"--max-lon={max_lon}",
+            ]
+            if appended:
+                cmd.append("--append")
+            try:
+                run_cmd(cmd)
+                appended = True
+            finally:
+                if downloaded and temp_file.exists():
+                    temp_file.unlink()
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
 def main() -> int:
     data_root = Path(os.environ.get("UMSTIEG_DATASETS_ROOT", "/data/datasets"))
     raw_dir = Path(os.environ.get("UMSTIEG_RAW_DIR", str(data_root / "raw")))
     backend_url = os.environ.get("UMSTIEG_BACKEND_URL", "http://umstieg-backend:8080")
     backend_bin = os.environ.get("UMSTIEG_BACKEND_BIN", "/usr/local/bin/umstieg-backend")
+    extract_places_bin = os.environ.get(
+        "UMSTIEG_EXTRACT_PLACES_BIN", "/usr/local/bin/extract_osm_places"
+    )
     hubs = int(os.environ.get("UMSTIEG_HUBS", "512"))
     keep_releases = int(os.environ.get("UMSTIEG_KEEP_RELEASES", "3"))
     scripts_dir = Path(os.environ.get("UMSTIEG_SCRIPTS_DIR", "/app/scripts"))
     skip_fetch = os.environ.get("UMSTIEG_SKIP_FETCH", "").strip().lower() in ("1", "true", "yes")
+    skip_places = os.environ.get("UMSTIEG_SKIP_OSM_PLACES", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
 
     version = os.environ.get(
         "UMSTIEG_RELEASE_VERSION",
@@ -132,6 +216,15 @@ def main() -> int:
         shutil.rmtree(clean_mtl_dir, ignore_errors=True)
     else:
         os.replace(clean_ch_dir, clean_dir)
+
+    if not skip_places:
+        extract_osm_places(
+            extract_places_bin,
+            raw_dir,
+            clean_dir,
+            release_dir / ".osm_tmp",
+            skip_fetch,
+        )
 
     run_cmd(
         [
