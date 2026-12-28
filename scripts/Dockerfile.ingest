@@ -10,7 +10,7 @@ RUN useradd --create-home --uid 10001 umstieg
 
 WORKDIR /app
 COPY --from=backend-builder /src/backend/target/release/umstieg-backend /usr/local/bin/umstieg-backend
-COPY scripts/clean_datasets.py scripts/build_web_locations.py scripts/ingest_and_reload.py /app/scripts/
+COPY scripts/fetch_datasets.py scripts/clean_datasets.py scripts/clean_montreal.py scripts/merge_clean_regions.py scripts/build_web_locations.py scripts/ingest_and_reload.py /app/scripts/
 
 USER umstieg
 ENV UMSTIEG_DATASETS_ROOT=/data/datasets
