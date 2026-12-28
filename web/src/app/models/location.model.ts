@@ -1,4 +1,11 @@
-export type StationModeLabel = 'Rail' | 'Tram' | 'Bus' | 'Ferry' | 'Lift' | 'Flex';
+export type StationModeLabel =
+  | 'Rail'
+  | 'Metro'
+  | 'Tram'
+  | 'Bus'
+  | 'Ferry'
+  | 'Lift'
+  | 'Flex';
 
 export interface StationLocation {
   id: number;

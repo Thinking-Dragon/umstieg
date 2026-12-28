@@ -46,7 +46,9 @@ export function haversineMeters(
 function decodeModeLabels(mask: number): StationModeLabel[] {
   const labels: StationModeLabel[] = [];
 
-  if (mask & 0b0000_0000_0011_1111) labels.push('Rail');
+  if (mask & 0b0000_0000_0001_1111) labels.push('Rail');
+
+  if (mask & (1 << 5)) labels.push('Metro');
 
   if (mask & (1 << 6)) labels.push('Tram');
 
@@ -106,7 +108,7 @@ export class LocationIndexService {
             };
             list[i] = st;
 
-            if (rank >= 18 && (modesMask & 0b0001_1111) !== 0) {
+            if (rank >= 18 && (modesMask & 0b0011_1111) !== 0) {
               hubs.push(st);
             }
           }
@@ -118,7 +120,7 @@ export class LocationIndexService {
         },
         error: (err) => {
           console.error('Failed to load clean station index:', err);
-          this.loadError.set('Unable to load Swiss station catalog.');
+          this.loadError.set('Unable to load station catalog.');
           this.loading.set(false);
         },
       });
@@ -148,7 +150,6 @@ export class LocationIndexService {
         }
       }
       return this.stations
-        .filter((s) => s.inCh && s.didok)
         .slice(0, limit)
         .map((station) => ({
           station,
@@ -202,8 +203,7 @@ export class LocationIndexService {
         matchScore = 620 + boundaryHits * 90;
       }
 
-      const railBoost = (st.modesMask & 0b0001_1111) !== 0 ? 140 : 0;
-      const chBoost = st.inCh ? 65 : 0;
+      const railBoost = (st.modesMask & 0b0011_1111) !== 0 ? 140 : 0;
       const rankBoost = Math.min(340, Math.log1p(st.rank) * 50);
 
       let dist: number | undefined;
@@ -222,7 +222,7 @@ export class LocationIndexService {
 
       scored.push({
         station: st,
-        score: matchScore + railBoost + chBoost + rankBoost + proxBoost,
+        score: matchScore + railBoost + rankBoost + proxBoost,
         dist,
       });
     }

@@ -32,9 +32,9 @@
     }
 
     @if (!indexLoaded()) {
-      <sbb-option-hint>Loading 37,236 Swiss stations…</sbb-option-hint>
+      <sbb-option-hint>Loading stations…</sbb-option-hint>
     } @else if (suggestions().length === 0) {
-      <sbb-option-hint>No matching stations in the clean dataset</sbb-option-hint>
+      <sbb-option-hint>No matching stations</sbb-option-hint>
     } @else {
       <sbb-optgroup [label]="groupLabel()">
         @for (item of suggestions(); track item.station.id) {

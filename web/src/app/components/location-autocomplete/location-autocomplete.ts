@@ -47,7 +47,7 @@ export class LocationAutocompleteComponent {
   readonly fieldId = input.required<string>();
   readonly role = input<'origin' | 'destination'>('origin');
   readonly label = input.required<string>();
-  readonly placeholder = input<string>('Search Swiss station or stop...');
+  readonly placeholder = input<string>('Search station or stop');
   readonly selectedPlace = input<SelectedPlace | null>(null);
   readonly geoState = input<GeolocationState>({ status: 'idle' });
   readonly allowCurrentLocation = input<boolean>(true);
@@ -96,11 +96,9 @@ export class LocationAutocompleteComponent {
     const q = this.query().trim();
     const sel = this.selectedPlace();
     if (!q || (sel && q === sel.label.trim())) {
-      return this.userCoords()
-        ? 'Nearby & major Swiss hubs'
-        : 'Major Swiss transit hubs';
+      return this.userCoords() ? 'Nearby stations' : 'Major transit hubs';
     }
-    return 'Matching stations';
+    return 'Stations';
   });
 
   constructor() {
@@ -129,9 +127,7 @@ export class LocationAutocompleteComponent {
     const place: SelectedPlace = {
       kind: 'station',
       label: station.name,
-      subtitle: station.didok
-        ? `DiDok ${station.didok} · ${station.modes.join(', ') || 'Transit'}`
-        : station.modes.join(', ') || 'Transit stop',
+      subtitle: station.modes.join(' · ') || 'Transit stop',
       lat: station.lat,
       lon: station.lon,
       stationId: station.id,
@@ -147,7 +143,9 @@ export class LocationAutocompleteComponent {
   }
 
   stationIcon(station: StationLocation): string {
-    if (station.modes.includes('Rail')) return 'train-small';
+    if (station.modes.includes('Rail') || station.modes.includes('Metro')) {
+      return 'train-small';
+    }
     if (station.modes.includes('Tram')) return 'tram-small';
     if (station.modes.includes('Ferry')) return 'ship-steering-wheel-small';
     if (station.modes.includes('Lift')) return 'cable-car-profile-small';
