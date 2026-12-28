@@ -11,6 +11,7 @@ chrono-tz = "0.10"
 clap = { version = "4.5", features = ["derive", "env"] }
 memmap2 = "0.9"
 openraft-rt = "=0.10.0-alpha.37"
+osmpbf = "0.3"
 parking_lot = "0.12"
 quorium = "0.1.0-alpha.2"
 rayon = "1.10"
