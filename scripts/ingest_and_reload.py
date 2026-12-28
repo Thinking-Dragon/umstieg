@@ -87,21 +87,27 @@ OSM_REGIONS = [
 ]
 
 
-def extract_osm_places(
-    extract_bin: str,
+def extract_osm_assets(
+    extract_places_bin: str,
+    extract_walk_bin: str,
     raw_dir: Path,
     clean_dir: Path,
+    release_dir: Path,
     tmp_dir: Path,
     skip_fetch: bool,
+    skip_places: bool,
+    skip_walk: bool,
 ) -> None:
-    if not Path(extract_bin).exists():
-        print(f"extract_osm_places binary not found at {extract_bin}, skipping places", flush=True)
+    has_places_bin = not skip_places and Path(extract_places_bin).exists()
+    has_walk_bin = not skip_walk and Path(extract_walk_bin).exists()
+    if not has_places_bin and not has_walk_bin:
         return
     places_csv = clean_dir / "places.csv"
-    if places_csv.exists():
+    if has_places_bin and places_csv.exists():
         places_csv.unlink()
     tmp_dir.mkdir(parents=True, exist_ok=True)
     appended = False
+    walk_chunks: list[Path] = []
     try:
         for region, filename, url, min_lat, max_lat, min_lon, max_lon in OSM_REGIONS:
             cached = raw_dir / "osm" / filename
@@ -116,27 +122,51 @@ def extract_osm_places(
                 run_cmd(["curl", "-fsSL", "--retry", "3", "-o", str(temp_file), url])
                 pbf_path = temp_file
                 downloaded = True
-            cmd = [
-                extract_bin,
-                "--input",
-                str(pbf_path),
-                "--output",
-                str(places_csv),
-                "--region",
-                region,
-                f"--min-lat={min_lat}",
-                f"--max-lat={max_lat}",
-                f"--min-lon={min_lon}",
-                f"--max-lon={max_lon}",
-            ]
-            if appended:
-                cmd.append("--append")
             try:
-                run_cmd(cmd)
-                appended = True
+                if has_places_bin:
+                    cmd = [
+                        extract_places_bin,
+                        "--input",
+                        str(pbf_path),
+                        "--output",
+                        str(places_csv),
+                        "--region",
+                        region,
+                        f"--min-lat={min_lat}",
+                        f"--max-lat={max_lat}",
+                        f"--min-lon={min_lon}",
+                        f"--max-lon={max_lon}",
+                    ]
+                    if appended:
+                        cmd.append("--append")
+                    run_cmd(cmd)
+                    appended = True
+                if has_walk_bin:
+                    chunk_path = tmp_dir / f"walk_{region.lower()}.bin"
+                    run_cmd(
+                        [
+                            extract_walk_bin,
+                            "extract",
+                            "--input",
+                            str(pbf_path),
+                            "--output",
+                            str(chunk_path),
+                            f"--min-lat={min_lat}",
+                            f"--max-lat={max_lat}",
+                            f"--min-lon={min_lon}",
+                            f"--max-lon={max_lon}",
+                        ]
+                    )
+                    walk_chunks.append(chunk_path)
             finally:
                 if downloaded and temp_file.exists():
                     temp_file.unlink()
+
+        if has_walk_bin and walk_chunks:
+            out_graph = release_dir / "umstieg_walk_graph.bin"
+            cmd = [extract_walk_bin, "merge", "--output", str(out_graph), "--inputs"]
+            cmd.extend(str(p) for p in walk_chunks)
+            run_cmd(cmd)
     finally:
         shutil.rmtree(tmp_dir, ignore_errors=True)
 
@@ -149,11 +179,19 @@ def main() -> int:
     extract_places_bin = os.environ.get(
         "UMSTIEG_EXTRACT_PLACES_BIN", "/usr/local/bin/extract_osm_places"
     )
+    extract_walk_bin = os.environ.get(
+        "UMSTIEG_EXTRACT_WALK_BIN", "/usr/local/bin/extract_osm_walk_graph"
+    )
     hubs = int(os.environ.get("UMSTIEG_HUBS", "512"))
     keep_releases = int(os.environ.get("UMSTIEG_KEEP_RELEASES", "3"))
     scripts_dir = Path(os.environ.get("UMSTIEG_SCRIPTS_DIR", "/app/scripts"))
     skip_fetch = os.environ.get("UMSTIEG_SKIP_FETCH", "").strip().lower() in ("1", "true", "yes")
     skip_places = os.environ.get("UMSTIEG_SKIP_OSM_PLACES", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    skip_walk = os.environ.get("UMSTIEG_SKIP_OSM_WALK", "").strip().lower() in (
         "1",
         "true",
         "yes",
@@ -217,14 +255,17 @@ def main() -> int:
     else:
         os.replace(clean_ch_dir, clean_dir)
 
-    if not skip_places:
-        extract_osm_places(
-            extract_places_bin,
-            raw_dir,
-            clean_dir,
-            release_dir / ".osm_tmp",
-            skip_fetch,
-        )
+    extract_osm_assets(
+        extract_places_bin,
+        extract_walk_bin,
+        raw_dir,
+        clean_dir,
+        release_dir,
+        release_dir / ".osm_tmp",
+        skip_fetch,
+        skip_places,
+        skip_walk,
+    )
 
     run_cmd(
         [
