@@ -54,8 +54,9 @@ pub fn mode_display_label(mode: u8) -> &'static str {
         MODE_HIGH_SPEED_RAIL => "ICE / TGV",
         MODE_INTERCITY_RAIL => "InterCity",
         MODE_REGIONAL_RAIL | MODE_RACK_RAIL => "RegioExpress",
-        MODE_SUBURBAN_RAIL | MODE_METRO => "S-Bahn",
-        MODE_TRAM => "Tram",
+        MODE_SUBURBAN_RAIL => "S-Bahn / Rail",
+        MODE_METRO => "Metro",
+        MODE_TRAM => "Tram / REM",
         MODE_BUS | MODE_COACH | MODE_DEMAND_RESPONSIVE => "Bus",
         MODE_FERRY => "Ferry",
         MODE_CABLE_CAR => "Cable Car",
@@ -69,7 +70,8 @@ pub fn mode_default_color(mode: u8) -> &'static str {
         MODE_HIGH_SPEED_RAIL => "#b91c1c",
         MODE_INTERCITY_RAIL => "#dc0018",
         MODE_REGIONAL_RAIL | MODE_RACK_RAIL => "#1d4ed8",
-        MODE_SUBURBAN_RAIL | MODE_METRO => "#1e3a8a",
+        MODE_SUBURBAN_RAIL => "#1e3a8a",
+        MODE_METRO => "#0095e6",
         MODE_TRAM => "#0284c7",
         MODE_BUS | MODE_COACH | MODE_DEMAND_RESPONSIVE => "#d97706",
         MODE_FERRY => "#0e7490",
@@ -195,13 +197,15 @@ pub struct SharedBikeStation {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GeoGrid {
-    pub lat_min: f32,
-    pub lon_min: f32,
     pub cell_deg: f32,
-    pub rows: u32,
-    pub cols: u32,
+    pub cell_keys: Vec<i64>,
     pub cell_offsets: Vec<u32>,
     pub item_ids: Vec<u32>,
+}
+
+#[inline(always)]
+fn pack_cell_key(r: i32, c: i32) -> i64 {
+    ((r as i64) << 32) | ((c as u32) as i64)
 }
 
 impl GeoGrid {
@@ -209,45 +213,34 @@ impl GeoGrid {
     where
         F: Fn(usize) -> (f32, f32),
     {
-        let lat_min = 45.3f32;
-        let lat_max = 48.4f32;
-        let lon_min = 5.3f32;
-        let lon_max = 11.1f32;
-        let rows = (((lat_max - lat_min) / cell_deg).ceil() as u32).max(1);
-        let cols = (((lon_max - lon_min) / cell_deg).ceil() as u32).max(1);
-        let total_cells = (rows * cols) as usize;
-        let mut counts = vec![0u32; total_cells];
-
+        let mut pairs: Vec<(i64, u32)> = Vec::with_capacity(count);
         for i in 0..count {
             let (lat, lon) = coords(i);
-            let r = (((lat - lat_min) / cell_deg).floor() as i32).clamp(0, rows as i32 - 1) as u32;
-            let c = (((lon - lon_min) / cell_deg).floor() as i32).clamp(0, cols as i32 - 1) as u32;
-            counts[(r * cols + c) as usize] += 1;
+            let r = (lat / cell_deg).floor() as i32;
+            let c = (lon / cell_deg).floor() as i32;
+            pairs.push((pack_cell_key(r, c), i as u32));
         }
+        pairs.sort_unstable_by_key(|p| p.0);
 
-        let mut cell_offsets = vec![0u32; total_cells + 1];
-        for i in 0..total_cells {
-            cell_offsets[i + 1] = cell_offsets[i] + counts[i];
-        }
+        let mut cell_keys = Vec::new();
+        let mut cell_offsets = Vec::new();
+        let mut item_ids = Vec::with_capacity(count);
 
-        let mut item_ids = vec![0u32; count];
-        let mut cursor = cell_offsets[..total_cells].to_vec();
-        for i in 0..count {
-            let (lat, lon) = coords(i);
-            let r = (((lat - lat_min) / cell_deg).floor() as i32).clamp(0, rows as i32 - 1) as u32;
-            let c = (((lon - lon_min) / cell_deg).floor() as i32).clamp(0, cols as i32 - 1) as u32;
-            let idx = (r * cols + c) as usize;
-            let pos = cursor[idx] as usize;
-            item_ids[pos] = i as u32;
-            cursor[idx] += 1;
+        let mut idx = 0usize;
+        while idx < pairs.len() {
+            let key = pairs[idx].0;
+            cell_keys.push(key);
+            cell_offsets.push(item_ids.len() as u32);
+            while idx < pairs.len() && pairs[idx].0 == key {
+                item_ids.push(pairs[idx].1);
+                idx += 1;
+            }
         }
+        cell_offsets.push(item_ids.len() as u32);
 
         Self {
-            lat_min,
-            lon_min,
             cell_deg,
-            rows,
-            cols,
+            cell_keys,
             cell_offsets,
             item_ids,
         }
@@ -257,26 +250,30 @@ impl GeoGrid {
     where
         F: Fn(u32) -> (f32, f32),
     {
+        if self.cell_keys.is_empty() {
+            return Vec::new();
+        }
         let deg_lat = (radius_m / 111_000.0) as f32;
         let deg_lon = (radius_m / (111_000.0 * lat.to_radians().cos().abs().max(0.2))) as f32;
 
-        let r0 = ((((lat as f32 - deg_lat) - self.lat_min) / self.cell_deg).floor() as i32).clamp(0, self.rows as i32 - 1) as u32;
-        let r1 = ((((lat as f32 + deg_lat) - self.lat_min) / self.cell_deg).floor() as i32).clamp(0, self.rows as i32 - 1) as u32;
-        let c0 = ((((lon as f32 - deg_lon) - self.lon_min) / self.cell_deg).floor() as i32).clamp(0, self.cols as i32 - 1) as u32;
-        let c1 = ((((lon as f32 + deg_lon) - self.lon_min) / self.cell_deg).floor() as i32).clamp(0, self.cols as i32 - 1) as u32;
+        let r0 = ((lat as f32 - deg_lat) / self.cell_deg).floor() as i32;
+        let r1 = ((lat as f32 + deg_lat) / self.cell_deg).floor() as i32;
+        let c0 = ((lon as f32 - deg_lon) / self.cell_deg).floor() as i32;
+        let c1 = ((lon as f32 + deg_lon) / self.cell_deg).floor() as i32;
 
         let mut results = Vec::with_capacity(max_results * 2);
         for r in r0..=r1 {
-            let row_base = r * self.cols;
             for c in c0..=c1 {
-                let cell = (row_base + c) as usize;
-                let s = self.cell_offsets[cell] as usize;
-                let e = self.cell_offsets[cell + 1] as usize;
-                for &id in &self.item_ids[s..e] {
-                    let (ilat, ilon) = coords(id);
-                    let dist = haversine_m(lat, lon, ilat as f64, ilon as f64);
-                    if dist <= radius_m {
-                        results.push((id, dist));
+                let key = pack_cell_key(r, c);
+                if let Ok(cell) = self.cell_keys.binary_search(&key) {
+                    let s = self.cell_offsets[cell] as usize;
+                    let e = self.cell_offsets[cell + 1] as usize;
+                    for &id in &self.item_ids[s..e] {
+                        let (ilat, ilon) = coords(id);
+                        let dist = haversine_m(lat, lon, ilat as f64, ilon as f64);
+                        if dist <= radius_m {
+                            results.push((id, dist));
+                        }
                     }
                 }
             }
@@ -422,11 +419,8 @@ impl TransitNetwork {
             } else if nf.contains(&format!(" {folded}")) {
                 score += 1200;
             }
-            if (st.modes_mask & 0x0f) != 0 {
+            if (st.modes_mask & 0x3f) != 0 {
                 score += 900;
-            }
-            if st.in_switzerland {
-                score += 300;
             }
             scored.push((score, st.id));
         }
