@@ -466,3 +466,94 @@ fn walk_graph_follows_street_corner() {
     assert!(path.distance_m < 420);
 }
 
+#[test]
+fn ticketing_computes_artm_and_swiss_zones() {
+    use umstieg_backend::model::{Itinerary, RouteStopPoint, TripLeg};
+    use umstieg_backend::ticketing::attach_ticketing;
+
+    let mut rem_ab = Itinerary {
+        id: "rem-ab".to_string(),
+        tag: "Fastest".to_string(),
+        summary_title: "REM".to_string(),
+        departure_time_iso: "2026-12-28T09:00:00-05:00".to_string(),
+        arrival_time_iso: "2026-12-28T09:18:00-05:00".to_string(),
+        total_duration_sec: 1080,
+        total_walk_sec: 0,
+        total_walk_m: 0,
+        transfers_count: 0,
+        legs: vec![TripLeg {
+            id: "leg-1".to_string(),
+            mode: "tram".to_string(),
+            mode_label: "REM".to_string(),
+            line_short_name: Some("A1".to_string()),
+            headsign: Some("Brossard".to_string()),
+            operator: Some("Réseau express métropolitain".to_string()),
+            from: RouteStopPoint {
+                name: "Station Gare Centrale".to_string(),
+                lat: 45.4998,
+                lon: -73.5671,
+                time_iso: "2026-12-28T09:00:00-05:00".to_string(),
+                station_id: None,
+                platform: None,
+                is_transfer: None,
+            },
+            to: RouteStopPoint {
+                name: "Station Brossard".to_string(),
+                lat: 45.4366,
+                lon: -73.4316,
+                time_iso: "2026-12-28T09:18:00-05:00".to_string(),
+                station_id: None,
+                platform: None,
+                is_transfer: None,
+            },
+            intermediate_stops: Vec::new(),
+            duration_sec: 1080,
+            distance_m: 14000,
+            geometry: vec![[45.4998, -73.5671], [45.4366, -73.4316]],
+            color: "#72bf44".to_string(),
+            is_dashed: None,
+            notes: None,
+        }],
+        transfers: Vec::new(),
+        fare_estimate_chf: 0.0,
+        ticketing: None,
+    };
+    attach_ticketing(&mut rem_ab);
+    let t_ab = rem_ab.ticketing.as_ref().expect("artm ab ticketing");
+    assert_eq!(t_ab.authority, "ARTM");
+    assert_eq!(t_ab.product_name, "1-trip, All Modes AB");
+    assert_eq!(t_ab.regular_fare, 5.0);
+    assert_eq!(t_ab.zones, vec!["Zone A", "Zone B"]);
+    assert!(!t_ab.links.is_empty());
+
+    let mut yul = rem_ab.clone();
+    yul.legs[0].mode = "bus".to_string();
+    yul.legs[0].line_short_name = Some("747".to_string());
+    yul.legs[0].to.name = "YUL Aéroport Montréal-Trudeau".to_string();
+    yul.legs[0].to.lat = 45.4576;
+    yul.legs[0].to.lon = -73.7511;
+    attach_ticketing(&mut yul);
+    let t_yul = yul.ticketing.expect("747 ticketing");
+    assert_eq!(t_yul.regular_fare, 11.25);
+    assert_eq!(t_yul.zones, vec!["Zone A"]);
+
+    let mut zvv = rem_ab.clone();
+    zvv.departure_time_iso = "2026-12-28T09:00:00+01:00".to_string();
+    zvv.legs[0].from.name = "Zürich HB".to_string();
+    zvv.legs[0].from.lat = 47.3779;
+    zvv.legs[0].from.lon = 8.5402;
+    zvv.legs[0].from.time_iso = "2026-12-28T09:00:00+01:00".to_string();
+    zvv.legs[0].to.name = "Zürich Flughafen".to_string();
+    zvv.legs[0].to.lat = 47.4504;
+    zvv.legs[0].to.lon = 8.5623;
+    zvv.legs[0].to.time_iso = "2026-12-28T09:10:00+01:00".to_string();
+    attach_ticketing(&mut zvv);
+    let t_zvv = zvv.ticketing.expect("zvv ticketing");
+    assert_eq!(t_zvv.authority, "ZVV");
+    assert_eq!(t_zvv.currency, "CHF");
+    assert_eq!(t_zvv.regular_fare, 7.40);
+    assert_eq!(t_zvv.reduced_fare, Some(3.70));
+    assert_eq!(t_zvv.zones, vec!["ZVV 110", "ZVV 121"]);
+}
+
+
