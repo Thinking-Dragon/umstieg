@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -56,9 +57,12 @@ def notify_cluster_reload(
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=180) as resp:
-        body = resp.read().decode("utf-8", errors="replace")
-        print(f"reload response ({resp.status}): {body}")
+    try:
+        with urllib.request.urlopen(req, timeout=180) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+            print(f"reload response ({resp.status}): {body}", flush=True)
+    except (urllib.error.URLError, OSError) as exc:
+        print(f"reload skipped (backend not yet ready, pods will pick up current symlink): {exc}", flush=True)
 
 
 def main() -> int:
@@ -69,6 +73,7 @@ def main() -> int:
     hubs = int(os.environ.get("UMSTIEG_HUBS", "512"))
     keep_releases = int(os.environ.get("UMSTIEG_KEEP_RELEASES", "3"))
     scripts_dir = Path(os.environ.get("UMSTIEG_SCRIPTS_DIR", "/app/scripts"))
+    skip_fetch = os.environ.get("UMSTIEG_SKIP_FETCH", "").strip().lower() in ("1", "true", "yes")
 
     version = os.environ.get(
         "UMSTIEG_RELEASE_VERSION",
@@ -77,12 +82,16 @@ def main() -> int:
 
     releases_dir = data_root / "releases"
     release_dir = releases_dir / version
+    clean_ch_dir = release_dir / "clean_ch"
+    clean_mtl_dir = release_dir / "clean_montreal"
     clean_dir = release_dir / "clean"
-    clean_dir.mkdir(parents=True, exist_ok=True)
+    release_dir.mkdir(parents=True, exist_ok=True)
 
     fetch_cmd = os.environ.get("UMSTIEG_FETCH_CMD", "").strip()
     if fetch_cmd:
         run_cmd(["/bin/sh", "-c", fetch_cmd])
+    elif not skip_fetch:
+        run_cmd([sys.executable, str(scripts_dir / "fetch_datasets.py"), "--raw-dir", str(raw_dir)])
 
     run_cmd(
         [
@@ -91,9 +100,38 @@ def main() -> int:
             "--raw-dir",
             str(raw_dir),
             "--clean-dir",
-            str(clean_dir),
+            str(clean_ch_dir),
         ]
     )
+
+    mtl_raw_dir = raw_dir / "montreal"
+    if (mtl_raw_dir / "gtfs").exists() and any((mtl_raw_dir / "gtfs").glob("*.zip")):
+        run_cmd(
+            [
+                sys.executable,
+                str(scripts_dir / "clean_montreal.py"),
+                "--raw-dir",
+                str(mtl_raw_dir),
+                "--out-dir",
+                str(clean_mtl_dir),
+            ]
+        )
+        run_cmd(
+            [
+                sys.executable,
+                str(scripts_dir / "merge_clean_regions.py"),
+                "--base-dir",
+                str(clean_ch_dir),
+                "--add-dir",
+                str(clean_mtl_dir),
+                "--out-dir",
+                str(clean_dir),
+            ]
+        )
+        shutil.rmtree(clean_ch_dir, ignore_errors=True)
+        shutil.rmtree(clean_mtl_dir, ignore_errors=True)
+    else:
+        os.replace(clean_ch_dir, clean_dir)
 
     run_cmd(
         [
