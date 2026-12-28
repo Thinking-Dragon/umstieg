@@ -2104,6 +2104,38 @@ fn reconstruct_itinerary(
         });
     }
 
+    let mut merged_legs: Vec<TripLeg> = Vec::with_capacity(legs.len());
+    let mut merged_times: Vec<(u32, u32)> = Vec::with_capacity(leg_times.len());
+    for (leg, times) in legs.into_iter().zip(leg_times.into_iter()) {
+        if leg.mode == "walk"
+            && merged_legs
+                .last()
+                .map(|prev| prev.mode == "walk")
+                .unwrap_or(false)
+        {
+            if let (Some(prev), Some(prev_t)) = (merged_legs.last_mut(), merged_times.last_mut()) {
+                prev.to = leg.to;
+                prev.distance_m = prev.distance_m.saturating_add(leg.distance_m);
+                prev_t.1 = times.1.max(prev_t.1);
+                prev.duration_sec = prev_t.1.saturating_sub(prev_t.0).max(60);
+                for pt in leg.geometry.into_iter().skip(1) {
+                    prev.geometry.push(pt);
+                }
+                if leg.notes.is_some() {
+                    prev.notes = leg.notes;
+                }
+            }
+        } else {
+            merged_legs.push(leg);
+            merged_times.push(times);
+        }
+    }
+    for (idx, leg) in merged_legs.iter_mut().enumerate() {
+        leg.id = format!("leg-{}", idx + 1);
+    }
+    let mut legs = merged_legs;
+    let leg_times = merged_times;
+
     if let Some(last) = legs.last_mut() {
         last.to.is_transfer = None;
     }
