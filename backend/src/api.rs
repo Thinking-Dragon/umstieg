@@ -13,7 +13,7 @@ use tower_http::cors::{Any, CorsLayer};
 use crate::cache::CacheStats;
 use crate::cluster::{ClusterHealthSnapshot, ClusterMetadata, RealtimeOverlay};
 use crate::engine::{DatasetReloadResult, RoutingEngine};
-use crate::model::{RouteQueryRequest, StationSearchHit};
+use crate::model::{PlaceSearchHit, RouteQueryRequest, StationSearchHit};
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -21,6 +21,7 @@ struct HealthResponse {
     status: &'static str,
     dataset_version: String,
     stations: usize,
+    places: usize,
     patterns: usize,
     trips: usize,
     hubs: usize,
@@ -32,6 +33,18 @@ struct HealthResponse {
 struct StationSearchParams {
     #[serde(default)]
     q: String,
+    #[serde(default = "default_search_limit")]
+    limit: usize,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlaceSearchParams {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    lat: Option<f64>,
+    #[serde(default)]
+    lon: Option<f64>,
     #[serde(default = "default_search_limit")]
     limit: usize,
 }
@@ -98,6 +111,7 @@ pub fn build_router(engine: Arc<RoutingEngine>) -> Router {
         .route("/api/v1/routes", post(handle_routes))
         .route("/api/v1/stations/search", get(handle_station_search))
         .route("/api/v1/stations/catalog", get(handle_station_catalog))
+        .route("/api/v1/places/search", get(handle_place_search))
         .route("/api/v1/health", get(handle_health))
         .route("/api/v1/cluster/state", get(handle_cluster_state))
         .route("/api/v1/cluster/invalidate", post(handle_invalidate_cache))
@@ -132,6 +146,18 @@ async fn handle_station_search(
     let snap = engine.active_snapshot();
     let limit = params.limit.clamp(1, 50);
     Json(snap.network.search_stations(&params.q, limit))
+}
+
+async fn handle_place_search(
+    State(engine): State<Arc<RoutingEngine>>,
+    Query(params): Query<PlaceSearchParams>,
+) -> Json<Vec<PlaceSearchHit>> {
+    let snap = engine.active_snapshot();
+    let limit = params.limit.clamp(1, 30);
+    Json(
+        snap.network
+            .search_places(&params.q, params.lat, params.lon, limit),
+    )
 }
 
 async fn handle_station_catalog(
@@ -170,6 +196,7 @@ async fn handle_health(State(engine): State<Arc<RoutingEngine>>) -> Json<HealthR
         status: "ok",
         dataset_version: snap.version.clone(),
         stations: snap.network.stations.len(),
+        places: snap.network.places.len(),
         patterns: snap.network.patterns.len(),
         trips: snap.network.pattern_trips.len(),
         hubs: snap.tp_index.num_hubs,
