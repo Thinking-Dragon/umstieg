@@ -138,12 +138,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
 
     let t0 = Instant::now();
-    let (network, tp_index) = load_snapshot_bundle(&args.clean_dir, &args.snapshot_dir, args.hubs)
-        .map_err(|e| format!("failed to load transit bundle: {e}"))?;
+    let (network, tp_index, walk_graph) =
+        load_snapshot_bundle(&args.clean_dir, &args.snapshot_dir, args.hubs)
+            .map_err(|e| format!("failed to load transit bundle: {e}"))?;
     let total_load_ms = t0.elapsed().as_millis();
+    let walk_nodes = walk_graph.as_ref().map(|g| g.node_lats.len()).unwrap_or(0);
 
     tracing::info!(
         stations = network.stations.len(),
+        places = network.places.len(),
+        walk_nodes,
         patterns = network.patterns.len(),
         trips = network.pattern_trips.len(),
         hubs = tp_index.num_hubs,
@@ -204,6 +208,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         args.snapshot_dir,
         Arc::new(network),
         Arc::new(tp_index),
+        walk_graph.map(Arc::new),
         cache,
         cluster.clone(),
         args.enable_l2_cache,

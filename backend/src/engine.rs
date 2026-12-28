@@ -13,6 +13,7 @@ use crate::cluster::ClusterNode;
 use crate::loader::load_or_build_network;
 use crate::model::{Itinerary, RouteQueryRequest, TransitNetwork};
 use crate::transfer_patterns::{RealtimeTripDelay, TransferPatternIndex};
+use crate::walk_graph::WalkGraph;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,6 +48,7 @@ pub struct TransitSnapshot {
     pub snapshot_dir: PathBuf,
     pub network: Arc<TransitNetwork>,
     pub tp_index: Arc<TransferPatternIndex>,
+    pub walk_graph: Option<Arc<WalkGraph>>,
 }
 
 pub struct RoutingEngine {
@@ -76,6 +78,7 @@ impl RoutingEngine {
             PathBuf::new(),
             network,
             tp_index,
+            None,
             cache,
             cluster,
             enable_l2_cache,
@@ -90,6 +93,7 @@ impl RoutingEngine {
         snapshot_dir: PathBuf,
         network: Arc<TransitNetwork>,
         tp_index: Arc<TransferPatternIndex>,
+        walk_graph: Option<Arc<WalkGraph>>,
         cache: Arc<RouteCache>,
         cluster: ClusterNode,
         enable_l2_cache: bool,
@@ -102,6 +106,7 @@ impl RoutingEngine {
             snapshot_dir,
             network,
             tp_index,
+            walk_graph,
         });
         Self {
             active: RwLock::new(snap),
@@ -126,7 +131,13 @@ impl RoutingEngine {
         rt_delays: &FxHashMap<u32, RealtimeTripDelay>,
     ) -> Vec<Itinerary> {
         let snap = self.active_snapshot();
-        snap.tp_index.route(&snap.network, req, rt_delays)
+        let mut itineraries = snap.tp_index.route(&snap.network, req, rt_delays);
+        if let Some(wg) = &snap.walk_graph {
+            for it in &mut itineraries {
+                wg.enhance_itinerary(it);
+            }
+        }
+        itineraries
     }
 
     pub async fn query(&self, req: &RouteQueryRequest) -> RouteExecution {
@@ -154,10 +165,15 @@ impl RoutingEngine {
 
         let snap = self.active_snapshot();
         let rt_handle = self.cluster.rt_overlays_handle();
-        let itineraries = {
+        let mut itineraries = {
             let guard = rt_handle.read();
             snap.tp_index.route(&snap.network, req, &guard)
         };
+        if let Some(wg) = &snap.walk_graph {
+            for it in &mut itineraries {
+                wg.enhance_itinerary(it);
+            }
+        }
         let arc_it = Arc::new(itineraries);
         self.cache.put_l1(key.clone(), arc_it.clone());
 
@@ -201,7 +217,7 @@ impl RoutingEngine {
             .map_err(|e| format!("reload task panicked: {e}"))?;
 
         self.reloading.store(false, Ordering::Release);
-        let (network, tp_index) = loaded?;
+        let (network, tp_index, walk_graph) = loaded?;
 
         let stations = network.stations.len();
         let patterns = network.patterns.len();
@@ -214,6 +230,7 @@ impl RoutingEngine {
             snapshot_dir,
             network: Arc::new(network),
             tp_index: Arc::new(tp_index),
+            walk_graph: walk_graph.map(Arc::new),
         });
         *self.active.write() = new_snap;
 
@@ -324,10 +341,11 @@ pub fn load_snapshot_bundle(
     clean_dir: &Path,
     snapshot_dir: &Path,
     hubs: usize,
-) -> Result<(TransitNetwork, TransferPatternIndex), String> {
+) -> Result<(TransitNetwork, TransferPatternIndex, Option<WalkGraph>), String> {
     let net_snap = snapshot_dir.join("umstieg_network.bin");
     let tp_snap = snapshot_dir.join(format!("umstieg_tp_{hubs}.bin"));
     let network = load_or_build_network(clean_dir, Some(&net_snap))?;
     let tp_index = TransferPatternIndex::load_or_build(&network, hubs, Some(&tp_snap))?;
-    Ok((network, tp_index))
+    let walk_graph = WalkGraph::load_optional(snapshot_dir, clean_dir);
+    Ok((network, tp_index, walk_graph))
 }
