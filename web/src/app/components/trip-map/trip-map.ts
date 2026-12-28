@@ -8,6 +8,7 @@ import {
   inject,
   input,
   output,
+  untracked,
   viewChild,
 } from '@angular/core';
 import * as L from 'leaflet';
@@ -93,7 +94,9 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
       const dark = this.theme.isDark();
       this.applyBasemapTheme(dark);
 
-      this.renderItinerary(this.selectedItinerary(), this.focusedLegId());
+      untracked(() => {
+        this.renderItinerary(this.selectedItinerary(), this.focusedLegId());
+      });
     });
 
     effect(() => {
@@ -239,7 +242,10 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
       )
       .addTo(this.gpsLayer);
 
-    if (!this.destination() && !this.selectedItinerary()) {
+    const shouldFly = untracked(
+      () => !this.destination() && !this.selectedItinerary(),
+    );
+    if (shouldFly) {
       const inSwitzRegion =
         geo.lat >= 45.4 && geo.lat <= 48.2 && geo.lon >= 5.5 && geo.lon <= 11.0;
       const inMontrealRegion =
