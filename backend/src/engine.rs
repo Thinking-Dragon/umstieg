@@ -12,6 +12,7 @@ use crate::cache::{RouteCache, RouteCacheKey};
 use crate::cluster::ClusterNode;
 use crate::loader::load_or_build_network;
 use crate::model::{Itinerary, RouteQueryRequest, TransitNetwork};
+use crate::ticketing::attach_ticketing;
 use crate::transfer_patterns::{RealtimeTripDelay, TransferPatternIndex};
 use crate::walk_graph::WalkGraph;
 
@@ -132,10 +133,11 @@ impl RoutingEngine {
     ) -> Vec<Itinerary> {
         let snap = self.active_snapshot();
         let mut itineraries = snap.tp_index.route(&snap.network, req, rt_delays);
-        if let Some(wg) = &snap.walk_graph {
-            for it in &mut itineraries {
+        for it in &mut itineraries {
+            if let Some(wg) = &snap.walk_graph {
                 wg.enhance_itinerary(it);
             }
+            attach_ticketing(it);
         }
         itineraries
     }
@@ -169,10 +171,11 @@ impl RoutingEngine {
             let guard = rt_handle.read();
             snap.tp_index.route(&snap.network, req, &guard)
         };
-        if let Some(wg) = &snap.walk_graph {
-            for it in &mut itineraries {
+        for it in &mut itineraries {
+            if let Some(wg) = &snap.walk_graph {
                 wg.enhance_itinerary(it);
             }
+            attach_ticketing(it);
         }
         let arc_it = Arc::new(itineraries);
         self.cache.put_l1(key.clone(), arc_it.clone());
