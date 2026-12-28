@@ -250,6 +250,7 @@ export class App implements OnInit, OnDestroy {
           },
           error: (err) => {
             console.error('Route query failed:', err);
+            this.routeResponse.set(null);
             this.routingError.set(
               'Unable to retrieve routes from the routing backend.',
             );
