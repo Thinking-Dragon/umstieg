@@ -22,6 +22,11 @@ spec:
         app.kubernetes.io/part-of: umstieg
     spec:
       terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
       affinity:
         podAntiAffinity:
           preferredDuringSchedulingIgnoredDuringExecution:
@@ -67,10 +72,10 @@ spec:
           resources:
             requests:
               cpu: "500m"
-              memory: "1Gi"
+              memory: "1536Mi"
             limits:
               cpu: "2"
-              memory: "3Gi"
+              memory: "4Gi"
           startupProbe:
             httpGet:
               path: /api/v1/health
