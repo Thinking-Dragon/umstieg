@@ -6,7 +6,17 @@ import {
   input,
   output,
   signal,
+  untracked,
 } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import {
+  Subject,
+  debounceTime,
+  distinctUntilChanged,
+  of,
+  switchMap,
+  tap,
+} from 'rxjs';
 import { SbbAutocomplete } from '@sbb-esta/lyne-angular/autocomplete';
 import {
   SbbFormField,
@@ -21,10 +31,44 @@ import {
 import {
   GeolocationState,
   LocationSuggestion,
+  PlaceLocation,
   SelectedPlace,
   StationLocation,
 } from '../../models/location.model';
 import { LocationIndexService } from '../../services/location-index.service';
+
+const CATEGORY_LABELS: Record<string, string> = {
+  city: 'City',
+  town: 'Town',
+  borough: 'Borough',
+  neighborhood: 'Neighborhood',
+  village: 'Village',
+  airport: 'Airport',
+  mall: 'Shopping center',
+  supermarket: 'Supermarket',
+  food_store: 'Food store',
+  pharmacy: 'Pharmacy',
+  store: 'Store',
+  university: 'University',
+  hospital: 'Hospital',
+  library: 'Library',
+  culture: 'Culture',
+  museum: 'Museum',
+  market: 'Market',
+  civic: 'Civic',
+  restaurant: 'Restaurant',
+  cafe: 'Café',
+  bar: 'Bar',
+  food: 'Food',
+  school: 'School',
+  bank: 'Bank',
+  service: 'Service',
+  venue: 'Venue',
+  landmark: 'Landmark',
+  hotel: 'Hotel',
+  park: 'Park',
+  sports: 'Sports',
+};
 
 @Component({
   selector: 'app-location-autocomplete',
@@ -43,11 +87,15 @@ import { LocationIndexService } from '../../services/location-index.service';
 })
 export class LocationAutocompleteComponent {
   private readonly locationIndex = inject(LocationIndexService);
+  private readonly placeSearch$ = new Subject<{
+    q: string;
+    coords?: { lat: number; lon: number };
+  }>();
 
   readonly fieldId = input.required<string>();
   readonly role = input<'origin' | 'destination'>('origin');
   readonly label = input.required<string>();
-  readonly placeholder = input<string>('Search station or stop');
+  readonly placeholder = input<string>('Station, store, or neighborhood');
   readonly selectedPlace = input<SelectedPlace | null>(null);
   readonly geoState = input<GeolocationState>({ status: 'idle' });
   readonly allowCurrentLocation = input<boolean>(true);
@@ -57,6 +105,8 @@ export class LocationAutocompleteComponent {
   readonly currentLocationRequested = output<void>();
 
   readonly query = signal<string>('');
+  readonly placeSuggestions = signal<PlaceLocation[]>([]);
+  readonly placesLoading = signal<boolean>(false);
   readonly indexLoaded = this.locationIndex.loaded;
 
   readonly prefixIconName = computed(() => {
@@ -81,7 +131,8 @@ export class LocationAutocompleteComponent {
     const q = this.query();
     const sel = this.selectedPlace();
     const effectiveQuery = sel && q.trim() === sel.label.trim() ? '' : q;
-    return this.locationIndex.search(effectiveQuery, this.userCoords(), 9);
+    const limit = this.placeSuggestions().length > 0 ? 5 : 9;
+    return this.locationIndex.search(effectiveQuery, this.userCoords(), limit);
   });
 
   readonly showCurrentLocationOption = computed(() => {
@@ -106,20 +157,57 @@ export class LocationAutocompleteComponent {
       const sel = this.selectedPlace();
       if (sel) {
         this.query.set(sel.label);
+        untracked(() => {
+          this.placeSuggestions.set([]);
+          this.placesLoading.set(false);
+        });
       }
     });
+
+    this.placeSearch$
+      .pipe(
+        debounceTime(120),
+        distinctUntilChanged(
+          (a, b) =>
+            a.q === b.q &&
+            a.coords?.lat === b.coords?.lat &&
+            a.coords?.lon === b.coords?.lon,
+        ),
+        tap(({ q }) => {
+          if (q.length < 2) {
+            this.placesLoading.set(false);
+          } else {
+            this.placesLoading.set(true);
+          }
+        }),
+        switchMap(({ q, coords }) =>
+          q.length < 2 ? of([]) : this.locationIndex.searchPlaces(q, coords, 6),
+        ),
+        takeUntilDestroyed(),
+      )
+      .subscribe((hits) => {
+        this.placeSuggestions.set(hits);
+        this.placesLoading.set(false);
+      });
   }
 
   onInput(event: Event): void {
     const value = (event.target as HTMLInputElement).value;
     this.query.set(value);
-    if (!value.trim() && this.selectedPlace()) {
+    const trimmed = value.trim();
+    const sel = this.selectedPlace();
+    if (!trimmed && sel) {
       this.cleared.emit();
     }
+    const effective = sel && trimmed === sel.label.trim() ? '' : trimmed;
+    this.placeSearch$.next({ q: effective, coords: this.userCoords() });
   }
 
   onClearClick(): void {
     this.query.set('');
+    this.placeSuggestions.set([]);
+    this.placesLoading.set(false);
+    this.placeSearch$.next({ q: '' });
     this.cleared.emit();
   }
 
@@ -135,10 +223,26 @@ export class LocationAutocompleteComponent {
       modes: station.modes,
     };
     this.query.set(station.name);
+    this.placeSuggestions.set([]);
+    this.placeSelected.emit(place);
+  }
+
+  selectPlace(item: PlaceLocation): void {
+    const place: SelectedPlace = {
+      kind: 'place',
+      label: item.name,
+      subtitle: this.formatPlaceSubtitle(item),
+      lat: item.lat,
+      lon: item.lon,
+      category: item.category,
+    };
+    this.query.set(item.name);
+    this.placeSuggestions.set([]);
     this.placeSelected.emit(place);
   }
 
   selectCurrentLocation(): void {
+    this.placeSuggestions.set([]);
     this.currentLocationRequested.emit();
   }
 
@@ -153,20 +257,95 @@ export class LocationAutocompleteComponent {
     return 'location-pin-small';
   }
 
+  placeIcon(category: string): string {
+    switch (category) {
+      case 'city':
+      case 'town':
+      case 'borough':
+      case 'neighborhood':
+      case 'village':
+        return 'city-small';
+      case 'airport':
+        return 'airplane-small';
+      case 'supermarket':
+      case 'food_store':
+      case 'market':
+        return 'shopping-cart-small';
+      case 'mall':
+      case 'store':
+        return 'shopping-bag-small';
+      case 'cafe':
+      case 'bar':
+        return 'cup-hot-small';
+      case 'restaurant':
+      case 'food':
+        return 'cutlery-small';
+      case 'hospital':
+      case 'pharmacy':
+        return 'medical-facility-small';
+      case 'park':
+      case 'sports':
+        return 'building-tree-small';
+      case 'museum':
+      case 'culture':
+      case 'library':
+      case 'university':
+      case 'school':
+        return 'museum-small';
+      case 'landmark':
+        return 'star-small';
+      case 'hotel':
+      case 'civic':
+      case 'bank':
+      case 'service':
+      case 'venue':
+        return 'house-small';
+      default:
+        return 'location-pin-small';
+    }
+  }
+
   formatOptionMeta(item: LocationSuggestion): string {
     const parts: string[] = [];
     if (item.station.modes.length) {
       parts.push(item.station.modes.slice(0, 3).join(' · '));
     }
     if (item.distanceM !== undefined) {
-      parts.push(
-        item.distanceM < 1000
-          ? `${item.distanceM} m`
-          : `${(item.distanceM / 1000).toFixed(1)} km`,
-      );
+      parts.push(this.formatDistance(item.distanceM));
     } else if (item.station.didok) {
       parts.push(item.station.didok);
     }
     return parts.join(' · ');
+  }
+
+  formatPlaceMeta(place: PlaceLocation): string {
+    const parts: string[] = [];
+    const catLabel = CATEGORY_LABELS[place.category] ?? 'Place';
+    parts.push(catLabel);
+    if (place.locality) {
+      parts.push(place.locality);
+    } else if (place.region === 'CA-QC') {
+      parts.push('Greater Montreal');
+    } else if (place.region === 'CH') {
+      parts.push('Switzerland');
+    }
+    if (place.distanceM !== undefined) {
+      parts.push(this.formatDistance(place.distanceM));
+    }
+    return parts.join(' · ');
+  }
+
+  private formatPlaceSubtitle(place: PlaceLocation): string {
+    const catLabel = CATEGORY_LABELS[place.category] ?? 'Place';
+    if (place.locality) {
+      return `${catLabel} · ${place.locality}`;
+    }
+    return catLabel;
+  }
+
+  private formatDistance(distanceM: number): string {
+    return distanceM < 1000
+      ? `${distanceM} m`
+      : `${(distanceM / 1000).toFixed(1)} km`;
   }
 }
