@@ -20,13 +20,25 @@ export interface StationLocation {
   rank: number;
 }
 
+export interface PlaceLocation {
+  id: number;
+  name: string;
+  category: string;
+  locality: string;
+  region: string;
+  lat: number;
+  lon: number;
+  importance: number;
+  distanceM?: number;
+}
+
 export interface LocationSuggestion {
   station: StationLocation;
   distanceM?: number;
 }
 
 export interface SelectedPlace {
-  kind: 'station' | 'current_location';
+  kind: 'station' | 'place' | 'current_location';
   label: string;
   subtitle: string;
   lat: number;
@@ -34,6 +46,7 @@ export interface SelectedPlace {
   stationId?: number;
   didok?: string;
   modes?: StationModeLabel[];
+  category?: string;
 }
 
 export type GeolocationStatus =

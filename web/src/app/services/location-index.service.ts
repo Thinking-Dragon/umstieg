@@ -1,8 +1,9 @@
 import { Injectable, inject, signal } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
-import { catchError } from 'rxjs';
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { Observable, catchError, of } from 'rxjs';
 import {
   LocationSuggestion,
+  PlaceLocation,
   StationLocation,
   StationModeLabel,
 } from '../models/location.model';
@@ -233,6 +234,26 @@ export class LocationIndexService {
       distanceM:
         item.dist !== undefined ? Math.round(item.dist) : undefined,
     }));
+  }
+
+  searchPlaces(
+    rawQuery: string,
+    userCoords?: { lat: number; lon: number },
+    limit = 6,
+  ): Observable<PlaceLocation[]> {
+    const q = rawQuery.trim();
+    if (q.length < 2) {
+      return of([]);
+    }
+    let params = new HttpParams().set('q', q).set('limit', String(limit));
+    if (userCoords) {
+      params = params
+        .set('lat', userCoords.lat.toFixed(5))
+        .set('lon', userCoords.lon.toFixed(5));
+    }
+    return this.http
+      .get<PlaceLocation[]>('/api/v1/places/search', { params })
+      .pipe(catchError(() => of([])));
   }
 
   findNearestStation(
