@@ -22,6 +22,7 @@ struct HealthResponse {
     dataset_version: String,
     stations: usize,
     places: usize,
+    walk_nodes: usize,
     patterns: usize,
     trips: usize,
     hubs: usize,
@@ -197,6 +198,11 @@ async fn handle_health(State(engine): State<Arc<RoutingEngine>>) -> Json<HealthR
         dataset_version: snap.version.clone(),
         stations: snap.network.stations.len(),
         places: snap.network.places.len(),
+        walk_nodes: snap
+            .walk_graph
+            .as_ref()
+            .map(|g| g.node_lats.len())
+            .unwrap_or(0),
         patterns: snap.network.patterns.len(),
         trips: snap.network.pattern_trips.len(),
         hubs: snap.tp_index.num_hubs,
