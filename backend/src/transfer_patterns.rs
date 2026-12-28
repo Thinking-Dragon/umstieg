@@ -449,6 +449,67 @@ pub fn earliest_direct_connection(
     earliest_direct_connection_bounded(net, from_station, to_station, min_dep_s, INF_TIME, day_idx, rt_delays)
 }
 
+#[inline(always)]
+fn has_direct_pattern(net: &TransitNetwork, from_station: u32, to_station: u32) -> bool {
+    let sp_u = net.station_patterns_slice(from_station);
+    let sp_v = net.station_patterns_slice(to_station);
+    if sp_u.is_empty() || sp_v.is_empty() {
+        return false;
+    }
+    if sp_u.len() * 6 < sp_v.len() {
+        for a in sp_u {
+            let mut j = sp_v.partition_point(|x| x.pattern_id < a.pattern_id);
+            while j < sp_v.len() && sp_v[j].pattern_id == a.pattern_id {
+                if a.stop_pos < sp_v[j].stop_pos {
+                    return true;
+                }
+                j += 1;
+            }
+        }
+        return false;
+    }
+    if sp_v.len() * 6 < sp_u.len() {
+        for b in sp_v {
+            let mut i = sp_u.partition_point(|x| x.pattern_id < b.pattern_id);
+            while i < sp_u.len() && sp_u[i].pattern_id == b.pattern_id {
+                if sp_u[i].stop_pos < b.stop_pos {
+                    return true;
+                }
+                i += 1;
+            }
+        }
+        return false;
+    }
+    let mut i = 0usize;
+    let mut j = 0usize;
+    while i < sp_u.len() && j < sp_v.len() {
+        let pu = sp_u[i].pattern_id;
+        let pv = sp_v[j].pattern_id;
+        if pu < pv {
+            i += 1;
+        } else if pv < pu {
+            j += 1;
+        } else {
+            let i_start = i;
+            while i < sp_u.len() && sp_u[i].pattern_id == pu {
+                i += 1;
+            }
+            let j_start = j;
+            while j < sp_v.len() && sp_v[j].pattern_id == pu {
+                j += 1;
+            }
+            for a in &sp_u[i_start..i] {
+                for b in &sp_v[j_start..j] {
+                    if a.stop_pos < b.stop_pos {
+                        return true;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
 fn find_reference_day(net: &TransitNetwork) -> usize {
     let mut best_day = 2usize;
     let mut best_count = 0usize;
@@ -1278,7 +1339,7 @@ impl TransferPatternIndex {
             let orig_expand = if req.origin.station_id.is_some() { 1 } else { 2.min(origin_cands.len()) };
             for &(ost, _, _) in origin_cands.iter().take(orig_expand) {
                 let oq = sc.intern_station(ost);
-                let hub_cap = if self.station_to_hub[ost as usize] != u16::MAX { 1 } else { 3 };
+                let hub_cap = if self.station_to_hub[ost as usize] != u16::MAX { 1 } else { 5 };
                 for link in self.access_hubs_slice(ost).iter().take(hub_cap) {
                     let hst = self.hub_stations[link.hub_idx as usize];
                     let hq = sc.intern_station(hst);
@@ -1301,7 +1362,7 @@ impl TransferPatternIndex {
             let dest_expand = if req.destination.station_id.is_some() { 1 } else { 2.min(dest_cands.len()) };
             for &(dst, _, _) in dest_cands.iter().take(dest_expand) {
                 let dq = sc.intern_station(dst);
-                let hub_cap = if self.station_to_hub[dst as usize] != u16::MAX { 1 } else { 3 };
+                let hub_cap = if self.station_to_hub[dst as usize] != u16::MAX { 1 } else { 5 };
                 for link in self.egress_hubs_slice(dst).iter().take(hub_cap) {
                     let hst = self.hub_stations[link.hub_idx as usize];
                     let hq = sc.intern_station(hst);
@@ -1337,6 +1398,9 @@ impl TransferPatternIndex {
                     let stops = net.pattern_stations_slice(sp.pattern_id);
                     for &mid in &stops[(sp.stop_pos as usize + 1)..stops.len()] {
                         sc.local_reach_mark[mid as usize] = mark;
+                        for fp in net.footpaths_slice(mid).iter().take(4) {
+                            sc.local_reach_mark[fp.to_station as usize] = mark;
+                        }
                     }
                 }
 
@@ -1348,6 +1412,13 @@ impl TransferPatternIndex {
                             let mq = sc.intern_station(mid);
                             sc.add_edge(oq, mq);
                             sc.add_edge(mq, dq);
+                            for fp in net.footpaths_slice(mid).iter().take(4) {
+                                let nb = fp.to_station;
+                                if has_direct_pattern(net, primary_orig, nb) {
+                                    let nbq = sc.intern_station(nb);
+                                    sc.add_edge(oq, nbq);
+                                }
+                            }
                             added_local += 1;
                             if added_local >= 10 {
                                 break;
@@ -1358,6 +1429,52 @@ impl TransferPatternIndex {
                         break;
                     }
                 }
+            }
+
+            let n_q_init = sc.q_count;
+            for uq_idx in 0..n_q_init {
+                let uq = uq_idx as u16;
+                let ust = sc.q_stations[uq_idx];
+                for j in 0..dest_len {
+                    let dq = dest_qs[j].0;
+                    if uq != dq {
+                        let dst = sc.q_stations[dq as usize];
+                        if has_direct_pattern(net, ust, dst) {
+                            sc.add_edge(uq, dq);
+                        }
+                    }
+                }
+                for i in 0..orig_len {
+                    let oq = orig_qs[i].0;
+                    if oq != uq {
+                        let ost = sc.q_stations[oq as usize];
+                        if has_direct_pattern(net, ost, ust) {
+                            sc.add_edge(oq, uq);
+                        }
+                    }
+                }
+            }
+
+            let mut shortcut_pairs: Vec<(u16, u16)> = Vec::new();
+            for uq_idx in 0..n_q_init {
+                let ust = sc.q_stations[uq_idx];
+                let e1_len = sc.q_edges[uq_idx].len();
+                for ei in 0..e1_len {
+                    let mq = sc.q_edges[uq_idx][ei] as usize;
+                    let e2_len = sc.q_edges[mq].len();
+                    for ej in 0..e2_len {
+                        let vq = sc.q_edges[mq][ej];
+                        if vq as usize != uq_idx && !sc.q_edges[uq_idx].contains(&vq) {
+                            let vst = sc.q_stations[vq as usize];
+                            if has_direct_pattern(net, ust, vst) {
+                                shortcut_pairs.push((uq_idx as u16, vq));
+                            }
+                        }
+                    }
+                }
+            }
+            for (u, v) in shortcut_pairs {
+                sc.add_edge(u, v);
             }
 
             for i in 0..orig_len {
@@ -1532,9 +1649,7 @@ impl TransferPatternIndex {
                 }
 
                 if let Some((dq, total_arr, egress_walk_s, egress_dist_m)) = best_dest {
-                    let allow = out.is_empty()
-                        || total_arr < best_arr_so_far
-                        || (out.len() < 3 && total_arr <= best_arr_so_far + 1_200);
+                    let allow = out.is_empty() || total_arr < best_arr_so_far;
                     if allow {
                         best_arr_so_far = best_arr_so_far.min(total_arr);
                         if let Some(it) = reconstruct_itinerary(
