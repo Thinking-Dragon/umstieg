@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Datelike, Timelike, Utc};
+use chrono_tz::America::Toronto;
 use chrono_tz::Europe::Zurich;
 use parking_lot::RwLock;
 use rustc_hash::{FxHashMap, FxHasher};
@@ -50,7 +51,7 @@ fn fast_date_min_bucket(iso: &str) -> Option<(u32, u16)> {
         let h = parse_2d(b, 11)?;
         let mi = parse_2d(b, 14)?;
         let tail = &b[19..];
-        if tail == b"+01:00" || tail == b"+02:00" {
+        if tail == b"+01:00" || tail == b"+02:00" || tail == b"-05:00" || tail == b"-04:00" {
             let y = y0 * 100 + y1;
             return Some((y * 10_000 + mo * 100 + d, (h * 60 + mi) as u16));
         }
@@ -62,12 +63,18 @@ impl RouteCacheKey {
     #[inline(always)]
     pub fn from_request(req: &RouteQueryRequest, epoch: u64) -> Self {
         let (date_key, dep_min_bucket) = fast_date_min_bucket(&req.departure_time_iso).unwrap_or_else(|| {
-            let dt = DateTime::parse_from_rfc3339(&req.departure_time_iso)
+            let dt_utc = DateTime::parse_from_rfc3339(&req.departure_time_iso)
                 .map(|d| d.with_timezone(&Utc))
-                .unwrap_or_else(|_| Utc::now())
-                .with_timezone(&Zurich);
-            let dk = (dt.year() as u32) * 10_000 + dt.month() * 100 + dt.day();
-            (dk, (dt.hour() * 60 + dt.minute()) as u16)
+                .unwrap_or_else(|_| Utc::now());
+            if req.origin.lon < -20.0 {
+                let dt = dt_utc.with_timezone(&Toronto);
+                let dk = (dt.year() as u32) * 10_000 + dt.month() * 100 + dt.day();
+                (dk, (dt.hour() * 60 + dt.minute()) as u16)
+            } else {
+                let dt = dt_utc.with_timezone(&Zurich);
+                let dk = (dt.year() as u32) * 10_000 + dt.month() * 100 + dt.day();
+                (dk, (dt.hour() * 60 + dt.minute()) as u16)
+            }
         });
 
         Self {
