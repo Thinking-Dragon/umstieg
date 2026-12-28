@@ -6,6 +6,7 @@ import {
   effect,
   inject,
   signal,
+  untracked,
 } from '@angular/core';
 import { Subscription } from 'rxjs';
 import {
@@ -182,12 +183,22 @@ export class App implements OnInit, OnDestroy {
         return;
       }
 
+      const curOrig = untracked(() => this.origin());
       if (
         this.pendingGpsTarget === 'origin' ||
         (!this.userModifiedOrigin &&
-          (this.origin() === null || this.origin()?.kind === 'current_location'))
+          (curOrig === null || curOrig.kind === 'current_location'))
       ) {
         this.pendingGpsTarget = null;
+        if (
+          curOrig &&
+          curOrig.kind === 'current_location' &&
+          curOrig.lat === currentPlace.lat &&
+          curOrig.lon === currentPlace.lon &&
+          curOrig.subtitle === currentPlace.subtitle
+        ) {
+          return;
+        }
         this.origin.set(currentPlace);
       }
     });
