@@ -266,12 +266,15 @@ impl ClusterNode {
     }
 
     pub async fn get_metadata(&self) -> Result<ClusterMetadata, String> {
-        let meta = self
-            .quorium
-            .entity::<ClusterMetadata>(GLOBAL_META_KEY.to_string())
-            .snapshot()
-            .await
-            .map_err(|e| format!("get_metadata: {e}"))?;
+        let meta = tokio::time::timeout(
+            Duration::from_secs(2),
+            self.quorium
+                .entity::<ClusterMetadata>(GLOBAL_META_KEY.to_string())
+                .snapshot(),
+        )
+        .await
+        .map_err(|_| "get_metadata: timed out".to_string())?
+        .map_err(|e| format!("get_metadata: {e}"))?;
         self.sync_cache_epoch(meta.cache_epoch);
         Ok(meta)
     }
@@ -344,21 +347,32 @@ impl ClusterNode {
         epoch: u64,
         payload_json: Vec<u8>,
     ) -> Result<(), String> {
-        self.quorium
-            .entity::<RouteCacheEntry>(key)
-            .put(epoch, payload_json)
-            .await
-            .map_err(|e| format!("put_l2_route: {e}"))?;
+        if self.quorium.status().leader.is_none() {
+            return Err("put_l2_route: no leader".to_string());
+        }
+        tokio::time::timeout(
+            Duration::from_millis(250),
+            self.quorium
+                .entity::<RouteCacheEntry>(key)
+                .put(epoch, payload_json),
+        )
+        .await
+        .map_err(|_| "put_l2_route: timed out".to_string())?
+        .map_err(|e| format!("put_l2_route: {e}"))?;
         Ok(())
     }
 
     pub async fn get_l2_route(&self, key: String, expected_epoch: u64) -> Option<Vec<u8>> {
-        let entry = self
-            .quorium
-            .entity::<RouteCacheEntry>(key)
-            .get()
-            .await
-            .ok()?;
+        if self.quorium.status().leader.is_none() {
+            return None;
+        }
+        let entry = tokio::time::timeout(
+            Duration::from_millis(25),
+            self.quorium.entity::<RouteCacheEntry>(key).get(),
+        )
+        .await
+        .ok()?
+        .ok()?;
         if entry.epoch == expected_epoch && !entry.payload_json.is_empty() {
             Some(entry.payload_json)
         } else {
