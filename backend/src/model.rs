@@ -303,9 +303,39 @@ pub struct TransitNetwork {
     pub footpaths_offsets: Vec<u32>,
     pub footpaths: Vec<FootpathEdge>,
     pub shared_bikes: Vec<SharedBikeStation>,
+    pub places: Vec<PlaceRecord>,
     pub station_grid: GeoGrid,
     pub bike_grid: GeoGrid,
     pub rank_order: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlaceRecord {
+    pub id: u32,
+    pub name: String,
+    pub name_folded: String,
+    pub category: String,
+    pub locality: String,
+    pub locality_folded: String,
+    pub region: String,
+    pub lat: f32,
+    pub lon: f32,
+    pub importance: u16,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceSearchHit {
+    pub id: u32,
+    pub name: String,
+    pub category: String,
+    pub locality: String,
+    pub region: String,
+    pub lat: f64,
+    pub lon: f64,
+    pub importance: u16,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub distance_m: Option<u32>,
 }
 
 impl TransitNetwork {
@@ -430,6 +460,149 @@ impl TransitNetwork {
             .into_iter()
             .take(limit)
             .map(|(_, id)| StationSearchHit::from_station(&self.stations[id as usize]))
+            .collect()
+    }
+
+    pub fn search_places(
+        &self,
+        query: &str,
+        user_lat: Option<f64>,
+        user_lon: Option<f64>,
+        limit: usize,
+    ) -> Vec<PlaceSearchHit> {
+        if self.places.is_empty() || limit == 0 {
+            return Vec::new();
+        }
+        let folded = fold_text(query);
+        if folded.is_empty() {
+            if let (Some(ulat), Some(ulon)) = (user_lat, user_lon) {
+                let mut nearby: Vec<(i64, usize, u32)> = Vec::new();
+                for (idx, p) in self.places.iter().enumerate() {
+                    if p.importance < 70 {
+                        continue;
+                    }
+                    if (p.lat as f64 - ulat).abs() > 0.15 || (p.lon as f64 - ulon).abs() > 0.2 {
+                        continue;
+                    }
+                    let d = haversine_m(ulat, ulon, p.lat as f64, p.lon as f64);
+                    if d <= 12_000.0 {
+                        let score = (p.importance as i64) * 20 - (d as i64 / 15);
+                        nearby.push((score, idx, d.round() as u32));
+                    }
+                }
+                nearby.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.2.cmp(&b.2)));
+                return nearby
+                    .into_iter()
+                    .take(limit)
+                    .map(|(_, idx, dist)| {
+                        let p = &self.places[idx];
+                        PlaceSearchHit {
+                            id: p.id,
+                            name: p.name.clone(),
+                            category: p.category.clone(),
+                            locality: p.locality.clone(),
+                            region: p.region.clone(),
+                            lat: ((p.lat as f64) * 100_000.0).round() / 100_000.0,
+                            lon: ((p.lon as f64) * 100_000.0).round() / 100_000.0,
+                            importance: p.importance,
+                            distance_m: Some(dist),
+                        }
+                    })
+                    .collect();
+            }
+            return self
+                .places
+                .iter()
+                .take(limit)
+                .map(|p| PlaceSearchHit {
+                    id: p.id,
+                    name: p.name.clone(),
+                    category: p.category.clone(),
+                    locality: p.locality.clone(),
+                    region: p.region.clone(),
+                    lat: ((p.lat as f64) * 100_000.0).round() / 100_000.0,
+                    lon: ((p.lon as f64) * 100_000.0).round() / 100_000.0,
+                    importance: p.importance,
+                    distance_m: None,
+                })
+                .collect();
+        }
+
+        let tokens: Vec<&str> = folded.split_whitespace().collect();
+        let space_folded = format!(" {folded}");
+        let mut scored: Vec<(i64, usize, Option<u32>)> = Vec::with_capacity(64);
+
+        for (idx, p) in self.places.iter().enumerate() {
+            let nf = &p.name_folded;
+            let lf = &p.locality_folded;
+            let mut name_hits = 0usize;
+            let mut all_ok = true;
+            for tok in &tokens {
+                if nf.contains(tok) {
+                    name_hits += 1;
+                } else if !lf.contains(tok) {
+                    all_ok = false;
+                    break;
+                }
+            }
+            if !all_ok || name_hits == 0 {
+                continue;
+            }
+
+            let cat_bonus: i64 = match p.category.as_str() {
+                "city" => 1600,
+                "borough" => 1300,
+                "town" => 1100,
+                "neighborhood" => 1000,
+                "airport" | "university" | "mall" | "museum" | "hospital" => 500,
+                _ => 0,
+            };
+            let mut score = (p.importance as i64) * 40 + cat_bonus + (name_hits as i64) * 350;
+            if nf == &folded {
+                score += 4200;
+            } else if nf.starts_with(&folded) {
+                score += 2400;
+            } else if nf.contains(&space_folded) {
+                score += 2100;
+            } else if tokens.len() > 1 && nf.starts_with(tokens[0]) {
+                score += 1400;
+            }
+
+            let dist_opt = if let (Some(ulat), Some(ulon)) = (user_lat, user_lon) {
+                let d = haversine_m(ulat, ulon, p.lat as f64, p.lon as f64);
+                if d < 10_000.0 {
+                    score += 1400 + ((1.0 - d / 10_000.0) * 2800.0) as i64;
+                } else if d < 40_000.0 {
+                    score += ((1.0 - d / 40_000.0) * 1400.0) as i64;
+                } else if d > 200_000.0 {
+                    score -= 2200;
+                }
+                Some(d.round() as u32)
+            } else {
+                None
+            };
+
+            scored.push((score, idx, dist_opt));
+        }
+
+        scored.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        scored
+            .into_iter()
+            .take(limit)
+            .map(|(_, idx, dist)| {
+                let p = &self.places[idx];
+                PlaceSearchHit {
+                    id: p.id,
+                    name: p.name.clone(),
+                    category: p.category.clone(),
+                    locality: p.locality.clone(),
+                    region: p.region.clone(),
+                    lat: ((p.lat as f64) * 100_000.0).round() / 100_000.0,
+                    lon: ((p.lon as f64) * 100_000.0).round() / 100_000.0,
+                    importance: p.importance,
+                    distance_m: dist,
+                }
+            })
             .collect()
     }
 }
