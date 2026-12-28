@@ -10,9 +10,9 @@ use umstieg_backend::cluster::{ClusterConfig, ClusterNode};
 use umstieg_backend::engine::RoutingEngine;
 use umstieg_backend::loader::save_snapshot;
 use umstieg_backend::model::{
-    Agency, FootpathEdge, GeoGrid, LinePattern, RouteEndpoint, RouteInfo, RouteQueryRequest,
-    RouteQueryResponse, ServiceBitset, Station, StationPatternRef, StopTimePair, TransitNetwork,
-    TripMeta, fold_text,
+    Agency, FootpathEdge, GeoGrid, LinePattern, PlaceRecord, PlaceSearchHit, RouteEndpoint,
+    RouteInfo, RouteQueryRequest, RouteQueryResponse, ServiceBitset, Station, StationPatternRef,
+    StopTimePair, TransitNetwork, TripMeta, fold_text,
 };
 use umstieg_backend::transfer_patterns::TransferPatternIndex;
 
@@ -189,6 +189,32 @@ fn synthetic_network(extra_station: bool) -> TransitNetwork {
         footpaths_offsets,
         footpaths,
         shared_bikes: Vec::new(),
+        places: vec![
+            PlaceRecord {
+                id: 0,
+                name: "Migros".to_string(),
+                name_folded: fold_text("Migros"),
+                category: "supermarket".to_string(),
+                locality: "Zürich".to_string(),
+                locality_folded: fold_text("Zürich switzerland schweiz suisse"),
+                region: "CH".to_string(),
+                lat: 47.3752,
+                lon: 8.5361,
+                importance: 78,
+            },
+            PlaceRecord {
+                id: 1,
+                name: "Le Plateau-Mont-Royal".to_string(),
+                name_folded: fold_text("Le Plateau-Mont-Royal"),
+                category: "neighborhood".to_string(),
+                locality: "Montréal".to_string(),
+                locality_folded: fold_text("Montréal montreal quebec canada"),
+                region: "CA-QC".to_string(),
+                lat: 45.5218,
+                lon: -73.5821,
+                importance: 88,
+            },
+        ],
         station_grid,
         bike_grid,
         rank_order,
@@ -386,6 +412,19 @@ async fn three_node_quorium_cluster_and_http_api() {
     let parsed: RouteQueryResponse = serde_json::from_str(json_part).unwrap();
     assert_eq!(parsed.source, "backend");
     assert!(!parsed.itineraries.is_empty());
+
+    let mut place_stream = tokio::net::TcpStream::connect(http_addr).await.unwrap();
+    let place_http = "GET /api/v1/places/search?q=migros+zurich&limit=5 HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    place_stream.write_all(place_http.as_bytes()).await.unwrap();
+    let mut place_bytes = Vec::new();
+    place_stream.read_to_end(&mut place_bytes).await.unwrap();
+    let place_str = String::from_utf8_lossy(&place_bytes);
+    assert!(place_str.starts_with("HTTP/1.1 200 OK"));
+    let place_json = place_str.split("\r\n\r\n").nth(1).unwrap();
+    let place_hits: Vec<PlaceSearchHit> = serde_json::from_str(place_json).unwrap();
+    assert_eq!(place_hits.len(), 1);
+    assert_eq!(place_hits[0].name, "Migros");
+    assert_eq!(place_hits[0].category, "supermarket");
 
     watcher2.abort();
     server.abort();
