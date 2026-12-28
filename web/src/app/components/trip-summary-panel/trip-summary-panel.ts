@@ -5,9 +5,45 @@ import { SbbJourneyHeader } from '@sbb-esta/lyne-angular/journey-header';
 import {
   Itinerary,
   LegMode,
+  TicketingInfo,
   TransferSegment,
   TripLeg,
 } from '../../models/routing.model';
+
+function parseIsoDateParts(iso: string): { date: string; time: string } | null {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso);
+  if (!m) return null;
+  return { date: m[1], time: m[2] };
+}
+
+function formatCalendarDate(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return ymd;
+  const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (Number.isNaN(dt.getTime())) return ymd;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((dt.getTime() - today.getTime()) / 86400000);
+  const formatted = dt.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  });
+  if (diffDays === 0) return `Today · ${formatted}`;
+  if (diffDays === 1) return `Tomorrow · ${formatted}`;
+  return formatted;
+}
+
+function formatShortMonthDay(ymd: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
+  if (!m) return ymd;
+  const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  if (Number.isNaN(dt.getTime())) return ymd;
+  return dt.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+  });
+}
 
 @Component({
   selector: 'app-trip-summary-panel',
@@ -34,6 +70,15 @@ export class TripSummaryPanelComponent {
     return legs[legs.length - 1]?.to.name ?? 'Destination';
   });
 
+  readonly travelDateLabel = computed(() => {
+    const it = this.itinerary();
+    const isoDate = parseIsoDateParts(it.departureTimeIso)?.date;
+    if (isoDate) {
+      return formatCalendarDate(isoDate);
+    }
+    return it.ticketing?.travelDate ?? '';
+  });
+
   readonly summaryFacts = computed(() => {
     const it = this.itinerary();
     const parts: string[] = [];
@@ -47,7 +92,11 @@ export class TripSummaryPanelComponent {
     if (it.totalWalkM > 0) {
       parts.push(`${this.formatDistance(it.totalWalkM)} walk`);
     }
-    if (it.fareEstimateChf > 0) {
+    const ticket = it.ticketing;
+    if (ticket && ticket.regularFare > 0) {
+      const prefix = ticket.isEstimate ? '~' : '';
+      parts.push(`${prefix}${ticket.currency} ${ticket.regularFare.toFixed(2)}`);
+    } else if (it.fareEstimateChf > 0) {
       const lon = it.legs[0]?.from.lon ?? 8.5;
       const currency = lon < -20 ? 'CAD' : 'CHF';
       parts.push(`${currency} ${it.fareEstimateChf.toFixed(2)}`);
@@ -94,6 +143,44 @@ export class TripSummaryPanelComponent {
       parts.push(`${xfer.fromPlatform} → ${xfer.toPlatform}`);
     }
     return parts.join(' · ');
+  }
+
+  formatTicketPrice(ticket: TicketingInfo): string {
+    if (ticket.regularFare <= 0) {
+      return 'Free';
+    }
+    const prefix = ticket.isEstimate ? '~' : '';
+    return `${prefix}${ticket.currency} ${ticket.regularFare.toFixed(2)}`;
+  }
+
+  formatReducedPrice(ticket: TicketingInfo): string {
+    if (ticket.reducedFare === undefined || ticket.reducedFare === null) {
+      return '';
+    }
+    const label = ticket.reducedLabel || 'Reduced';
+    const prefix = ticket.isEstimate ? '~' : '';
+    return `${label}: ${prefix}${ticket.currency} ${ticket.reducedFare.toFixed(2)}`;
+  }
+
+  formatValidityWindow(ticket: TicketingInfo): string {
+    const start = parseIsoDateParts(ticket.validFromIso);
+    const end = parseIsoDateParts(ticket.validUntilIso);
+    if (!start || !end) {
+      return ticket.validityLabel;
+    }
+    if (start.date === end.date) {
+      return `${formatShortMonthDay(start.date)}, ${start.time} → ${end.time}`;
+    }
+    return `${formatShortMonthDay(start.date)}, ${start.time} → ${formatShortMonthDay(end.date)}, ${end.time}`;
+  }
+
+  zonePillClass(zone: string): string {
+    const z = zone.trim().toLowerCase();
+    if (z === 'zone a') return 'zone-pill--a';
+    if (z === 'zone b') return 'zone-pill--b';
+    if (z === 'zone c') return 'zone-pill--c';
+    if (z === 'zone d') return 'zone-pill--d';
+    return 'zone-pill--ch';
   }
 
   modeIcon(mode: LegMode): string {

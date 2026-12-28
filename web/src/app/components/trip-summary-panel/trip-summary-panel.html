@@ -12,6 +12,13 @@
       visualLevel="5"
     ></sbb-journey-header>
 
+    @if (travelDateLabel(); as dateLabel) {
+      <div class="summary-date-row">
+        <sbb-icon name="calendar-small" class="summary-date-icon"></sbb-icon>
+        <span>{{ dateLabel }}</span>
+      </div>
+    }
+
     <div class="summary-time-row tabular-nums">
       <span class="summary-clock">
         {{ formatTime(itinerary().departureTimeIso) }}
@@ -35,6 +42,17 @@
         </button>
       }
     </div>
+
+    @if (itinerary().ticketing; as ticket) {
+      @if (ticket.zones.length > 0) {
+        <div class="summary-zones-strip" aria-label="Fare zones">
+          @for (zone of ticket.zones; track zone) {
+            <span class="zone-pill" [class]="zonePillClass(zone)">{{ zone }}</span>
+          }
+          <span class="summary-zones-product">{{ ticket.productName }}</span>
+        </div>
+      }
+    }
   </div>
 
   <div class="summary-timeline">
@@ -157,6 +175,87 @@
           </div>
         </div>
       }
+    }
+
+    @if (itinerary().ticketing; as ticket) {
+      <section
+        id="trip-ticketing-card"
+        class="ticket-card"
+        aria-label="Ticket, zones, and payment"
+      >
+        <div class="ticket-header">
+          <div class="ticket-title-group">
+            <div class="ticket-title-row">
+              <sbb-icon name="ticket-route-small" class="ticket-icon"></sbb-icon>
+              <h3 class="ticket-product">{{ ticket.productName }}</h3>
+            </div>
+            <span class="ticket-authority">{{ ticket.authority }}</span>
+          </div>
+
+          <div class="ticket-price-block tabular-nums">
+            <span class="ticket-price">{{ formatTicketPrice(ticket) }}</span>
+            @if (formatReducedPrice(ticket); as reduced) {
+              <span class="ticket-reduced">{{ reduced }}</span>
+            }
+          </div>
+        </div>
+
+        <div class="ticket-meta-grid">
+          <div class="ticket-meta-row">
+            <span class="ticket-meta-label">Zones</span>
+            <div class="ticket-meta-value">
+              @if (ticket.zones.length > 0) {
+                <div class="ticket-zones-list">
+                  @for (zone of ticket.zones; track zone) {
+                    <span class="zone-pill" [class]="zonePillClass(zone)">{{ zone }}</span>
+                  }
+                </div>
+              } @else {
+                <span>{{ ticket.zonesSummary }}</span>
+              }
+            </div>
+          </div>
+
+          <div class="ticket-meta-row">
+            <span class="ticket-meta-label">Valid</span>
+            <div class="ticket-meta-value ticket-validity tabular-nums">
+              <span class="ticket-validity-window">
+                <sbb-icon name="clock-small" class="ticket-clock-icon"></sbb-icon>
+                <span>{{ formatValidityWindow(ticket) }}</span>
+              </span>
+              <span class="ticket-validity-note">{{ ticket.validityLabel }}</span>
+            </div>
+          </div>
+        </div>
+
+        @if (ticket.paymentSteps.length > 0) {
+          <div class="ticket-pay-section">
+            <div class="ticket-section-heading">How to pay</div>
+            <ul class="ticket-steps">
+              @for (step of ticket.paymentSteps; track step) {
+                <li>{{ step }}</li>
+              }
+            </ul>
+          </div>
+        }
+
+        @if (ticket.links.length > 0) {
+          <div class="ticket-links">
+            @for (link of ticket.links; track link.url; let first = $first) {
+              <a
+                class="ticket-link-btn"
+                [class.ticket-link-btn--primary]="first && (link.kind === 'buy' || link.kind === 'app')"
+                [href]="link.url"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <span>{{ link.label }}</span>
+                <sbb-icon name="link-external-small" class="ticket-link-icon"></sbb-icon>
+              </a>
+            }
+          </div>
+        }
+      </section>
     }
   </div>
 </div>
