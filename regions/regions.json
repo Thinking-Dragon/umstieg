@@ -46,6 +46,18 @@
         "filename": "switzerland-latest.osm.pbf",
         "url": "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf",
         "bbox": [45.75, 47.88, 5.85, 10.60]
+      },
+      "aerialImagery": {
+        "url": "https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg",
+        "attribution": "© swisstopo",
+        "minZoom": 11,
+        "maxZoom": 19,
+        "tileSize": 256
+      },
+      "tiles3d": {
+        "url": "https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/tileset.json",
+        "attribution": "© swisstopo swissBUILDINGS3D",
+        "minZoom": 15
       }
     },
     {
@@ -102,6 +114,13 @@
         "filename": "quebec-latest.osm.pbf",
         "url": "https://download.geofabrik.de/north-america/canada/quebec-latest.osm.pbf",
         "bbox": [45.15, 45.95, -74.35, -73.05]
+      },
+      "aerialImagery": {
+        "url": "https://geoegl.msp.gouv.qc.ca/carto/wmts/1.0.0/orthos/default/EPSG_3857/{z}/{y}/{x}.jpg",
+        "attribution": "© Gouvernement du Québec (CC BY 4.0)",
+        "minZoom": 11,
+        "maxZoom": 19,
+        "tileSize": 256
       }
     },
     {
@@ -209,7 +228,14 @@
           "url": "https://download.geofabrik.de/north-america/us/new-jersey-latest.osm.pbf",
           "bbox": [40.55, 41.00, -74.35, -73.95]
         }
-      ]
+      ],
+      "aerialImagery": {
+        "url": "https://orthos.its.ny.gov/arcgis/rest/services/wms/Latest/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&f=image",
+        "attribution": "NYS GIS Orthoimagery (Public Domain)",
+        "minZoom": 12,
+        "maxZoom": 19,
+        "tileSize": 256
+      }
     },
     {
       "id": "US-NY-BUF",
@@ -256,7 +282,14 @@
           "url": "https://download.geofabrik.de/north-america/canada/ontario-latest.osm.pbf",
           "bbox": [42.82, 43.22, -79.42, -79.02]
         }
-      ]
+      ],
+      "aerialImagery": {
+        "url": "https://orthos.its.ny.gov/arcgis/rest/services/wms/Latest/MapServer/export?bbox={bbox-epsg-3857}&bboxSR=3857&imageSR=3857&size=256,256&format=jpg&f=image",
+        "attribution": "NYS GIS Orthoimagery (Public Domain)",
+        "minZoom": 12,
+        "maxZoom": 19,
+        "tileSize": 256
+      }
     },
     {
       "id": "CA-QC-QB",
@@ -296,6 +329,13 @@
         "filename": "quebec-latest.osm.pbf",
         "url": "https://download.geofabrik.de/north-america/canada/quebec-latest.osm.pbf",
         "bbox": [46.60, 47.08, -71.55, -70.95]
+      },
+      "aerialImagery": {
+        "url": "https://geoegl.msp.gouv.qc.ca/carto/wmts/1.0.0/orthos/default/EPSG_3857/{z}/{y}/{x}.jpg",
+        "attribution": "© Gouvernement du Québec (CC BY 4.0)",
+        "minZoom": 11,
+        "maxZoom": 19,
+        "tileSize": 256
       }
     },
     {

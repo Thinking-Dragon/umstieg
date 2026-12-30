@@ -12,6 +12,44 @@ pub struct RegionPreset {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct RegionAerialConfig {
+    pub url: String,
+    pub attribution: String,
+    #[serde(default = "default_aerial_min_zoom")]
+    pub min_zoom: u8,
+    #[serde(default = "default_aerial_max_zoom")]
+    pub max_zoom: u8,
+    #[serde(default = "default_tile_size")]
+    pub tile_size: u16,
+}
+
+fn default_aerial_min_zoom() -> u8 {
+    12
+}
+
+fn default_aerial_max_zoom() -> u8 {
+    19
+}
+
+fn default_tile_size() -> u16 {
+    256
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegionTiles3dConfig {
+    pub url: String,
+    pub attribution: String,
+    #[serde(default = "default_tiles3d_min_zoom")]
+    pub min_zoom: u8,
+}
+
+fn default_tiles3d_min_zoom() -> u8 {
+    15
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct RegionConfig {
     pub id: String,
     pub name: String,
@@ -23,6 +61,10 @@ pub struct RegionConfig {
     pub default_zoom: u8,
     #[serde(default)]
     pub presets: Vec<RegionPreset>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aerial_imagery: Option<RegionAerialConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tiles_3d: Option<RegionTiles3dConfig>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
