@@ -901,3 +901,231 @@
     padding: 6px 10px;
   }
 }
+
+.header-signin-pill {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.header-signin-pill:hover {
+  border-color: var(--accent-swiss);
+  color: var(--accent-swiss);
+}
+
+.header-avatar-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: none;
+  background: var(--accent-swiss);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.save-trip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.save-trip-btn:hover:not(:disabled) {
+  border-color: var(--accent-swiss);
+  color: var(--accent-swiss);
+}
+
+.save-trip-icon {
+  --sbb-icon-svg-width: 14px;
+  --sbb-icon-svg-height: 14px;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.section-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  background: var(--bg-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  flex-shrink: 0;
+}
+
+.section-tab {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.section-tab:hover {
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+.section-tab--active {
+  background: rgba(235, 0, 0, 0.1);
+  color: var(--accent-swiss);
+  font-weight: 700;
+}
+
+.section-tab-icon {
+  --sbb-icon-svg-width: 15px;
+  --sbb-icon-svg-height: 15px;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.section-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent-swiss);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.alert-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: rgba(235, 0, 0, 0.1);
+  border-bottom: 1px solid rgba(235, 0, 0, 0.22);
+  flex-shrink: 0;
+}
+
+.alert-banner-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+}
+
+.alert-banner-copy strong {
+  color: var(--accent-swiss);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alert-banner-copy span {
+  color: var(--ink-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.alert-banner-go {
+  height: 26px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 999px;
+  background: var(--accent-swiss);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.alert-banner-close {
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.save-toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: rgba(15, 118, 110, 0.12);
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 600;
+  border-bottom: 1px solid rgba(15, 118, 110, 0.2);
+  flex-shrink: 0;
+}
+
+.save-toast-link {
+  border: none;
+  background: transparent;
+  color: #0f766e;
+  font-weight: 800;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.trip-save-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--ink-secondary);
+  margin-left: 4px;
+}
+
+.trip-save-mini:hover {
+  background: rgba(235, 0, 0, 0.1);
+  color: var(--accent-swiss);
+}
+
+.trip-save-mini-icon {
+  --sbb-icon-svg-width: 14px;
+  --sbb-icon-svg-height: 14px;
+  width: 14px;
+  height: 14px;
+}

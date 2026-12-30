@@ -1,0 +1,299 @@
+<div class="st-root">
+  @if (!auth.isAuthenticated()) {
+    <div class="st-guest-card">
+      <div class="st-guest-icon">
+        <sbb-icon name="bookmark-small"></sbb-icon>
+      </div>
+      <h2 class="st-guest-title">Save trips for travel day</h2>
+      <p class="st-guest-copy">
+        Queue upcoming commutes and multi-leg flight journeys, keep them offline, and get live departure alerts before you leave.
+      </p>
+      <button
+        id="st-signin-btn"
+        type="button"
+        class="st-primary-btn"
+        (click)="auth.openModal('Sign in to view and manage your saved trips.')"
+      >
+        Sign in or create account
+      </button>
+    </div>
+  } @else {
+    <div class="st-top-bar">
+      <div>
+        <h2 class="st-heading">My Trips</h2>
+        <span class="st-sub tabular-nums">
+          {{ savedTrips.upcomingCount() }} saved · offline vault synced
+        </span>
+      </div>
+      <div class="st-top-actions">
+        <button
+          id="st-enable-alerts-btn"
+          type="button"
+          class="st-alert-pill"
+          [class.st-alert-pill--on]="savedTrips.pushEnabled()"
+          (click)="savedTrips.enableNotifications()"
+        >
+          <sbb-icon name="bell-small" class="st-pill-icon"></sbb-icon>
+          <span>{{ savedTrips.pushEnabled() ? 'Alerts on' : 'Enable alerts' }}</span>
+        </button>
+      </div>
+    </div>
+
+    @if (readyTrip(); as rt) {
+      <section id="ready-to-depart-sheet" class="st-ready-sheet" aria-label="Ready to depart">
+        <div class="st-ready-head">
+          <span class="st-ready-dot" aria-hidden="true"></span>
+          <div class="st-ready-titles">
+            <strong>Ready to depart · {{ rt.title }}</strong>
+            <span class="tabular-nums">
+              Departs {{ formatTime(rt.plannedDepartureIso) }} &rarr; Arrives {{ formatTime(rt.plannedArrivalIso) }}
+            </span>
+          </div>
+          <button
+            type="button"
+            class="st-icon-btn"
+            aria-label="Close ready sheet"
+            (click)="dismissReadySheet.emit()"
+          >
+            <sbb-icon name="cross-small"></sbb-icon>
+          </button>
+        </div>
+
+        @if (liveStatusFor(rt); as live) {
+          <div class="st-live-headline">{{ live.headline }}</div>
+          <div class="st-check-list">
+            @for (chk of live.checks; track chk.label) {
+              <div
+                class="st-check-row"
+                [class.st-check-row--warn]="chk.status === 'warning' || chk.status === 'alert'"
+              >
+                <span class="st-check-label">{{ chk.label }}</span>
+                <span class="st-check-detail">{{ chk.detail }}</span>
+              </div>
+            }
+          </div>
+        }
+
+        <div class="st-ready-actions">
+          <button
+            type="button"
+            class="st-secondary-btn"
+            (click)="recheckTrip(rt)"
+          >
+            {{ recheckingId() === rt.id ? 'Checking…' : 'Refresh live status' }}
+          </button>
+          <button
+            id="ready-start-go-btn"
+            type="button"
+            class="st-go-btn st-go-btn--lg"
+            (click)="startTripGo.emit(rt)"
+          >
+            Start Go Mode
+          </button>
+        </div>
+      </section>
+    }
+
+    @if (savedTrips.loading()) {
+      <div class="st-loading">
+        <sbb-loading-indicator size="s"></sbb-loading-indicator>
+        <span>Loading saved trips…</span>
+      </div>
+    } @else if (savedTrips.trips().length === 0) {
+      <div class="st-empty">
+        <p class="st-empty-title">No saved trips yet</p>
+        <p class="st-empty-copy">
+          Save any transit route from Explore or wrap your booked flights in a door-to-door itinerary.
+        </p>
+        <div class="st-empty-btns">
+          <button type="button" class="st-secondary-btn" (click)="switchToExplore.emit()">
+            Explore routes
+          </button>
+          <button type="button" class="st-primary-btn" (click)="switchToFlightBuilder.emit()">
+            Plan around flights
+          </button>
+        </div>
+      </div>
+    } @else {
+      <div class="st-list">
+        @for (trip of savedTrips.trips(); track trip.id) {
+          @let badge = countdownBadge(trip);
+          @let live = liveStatusFor(trip);
+          <article
+            [id]="'saved-trip-' + trip.id"
+            class="st-card"
+          >
+            <div class="st-card-body" (click)="openTripDetails.emit(trip)">
+              <div class="st-card-top">
+                <span
+                  class="st-countdown"
+                  [class.st-countdown--urgent]="badge.urgent"
+                >
+                  {{ badge.text }}
+                </span>
+                @if (trip.flights.length > 0) {
+                  <span class="st-flight-chip">
+                    <sbb-icon name="airplane-small" class="st-pill-icon"></sbb-icon>
+                    <span>
+                      {{ trip.flights[0].flightNumber || (trip.flights[0].depIata + '→' + trip.flights[0].arrIata) }}
+                      @if (trip.flights[0].gate) {
+                        · Gate {{ trip.flights[0].gate }}
+                      }
+                    </span>
+                  </span>
+                }
+              </div>
+
+              <div class="st-card-title-row">
+                <h3 class="st-card-title">{{ trip.title }}</h3>
+                <span class="st-card-dur tabular-nums">
+                  {{ formatDuration(trip.itinerarySnapshot.totalDurationSec) }}
+                </span>
+              </div>
+
+              <div class="st-card-times tabular-nums">
+                <strong>{{ formatTime(trip.plannedDepartureIso) }}</strong>
+                <span>&rarr;</span>
+                <strong>{{ formatTime(trip.plannedArrivalIso) }}</strong>
+                <span class="st-card-endpoints">
+                  {{ trip.originPoint.label }} &rarr; {{ trip.destinationPoint.label }}
+                </span>
+              </div>
+
+              <div class="st-modes">
+                @for (leg of trip.itinerarySnapshot.legs; track leg.id; let last = $last) {
+                  <span
+                    class="st-mode-pill"
+                    [style.background]="leg.mode === 'walk' ? 'var(--bg-subtle)' : leg.color"
+                    [style.color]="leg.mode === 'walk' ? 'var(--ink-primary)' : '#ffffff'"
+                  >
+                    <sbb-icon [name]="modeIcon(leg.mode)" class="st-mode-icon"></sbb-icon>
+                    <span>{{ leg.lineShortName || leg.modeLabel }}</span>
+                  </span>
+                  @if (!last) {
+                    <span class="st-mode-sep">&rsaquo;</span>
+                  }
+                }
+              </div>
+
+              @if (trip.notes) {
+                <p class="st-notes">{{ trip.notes }}</p>
+              }
+
+              @if (live) {
+                <div
+                  class="st-live-pill"
+                  [class.st-live-pill--warn]="live.overallStatus !== 'on_time' && live.overallStatus !== 'ok'"
+                >
+                  {{ live.headline }}
+                </div>
+              }
+
+              <div class="st-alerts-row">
+                <span class="st-alerts-label">Alerts:</span>
+                @for (lead of trip.alertLeadMinutes; track lead) {
+                  <span class="st-lead-chip tabular-nums">{{ formatLeadChip(lead) }}</span>
+                }
+              </div>
+            </div>
+
+            <div class="st-card-actions">
+              <button
+                [id]="'saved-trip-go-' + trip.id"
+                type="button"
+                class="st-go-btn"
+                (click)="startTripGo.emit(trip)"
+              >
+                Go
+              </button>
+              <button
+                type="button"
+                class="st-act-btn"
+                [disabled]="recheckingId() === trip.id"
+                (click)="recheckTrip(trip, $event)"
+              >
+                {{ recheckingId() === trip.id ? 'Checking…' : 'Live check' }}
+              </button>
+              <button
+                [id]="'saved-trip-edit-' + trip.id"
+                type="button"
+                class="st-act-btn"
+                (click)="startEditing(trip, $event)"
+              >
+                {{ editingTripId() === trip.id ? 'Close' : 'Edit' }}
+              </button>
+              <button
+                [id]="'saved-trip-del-' + trip.id"
+                type="button"
+                class="st-act-btn st-act-btn--danger"
+                (click)="deleteTrip(trip, $event)"
+              >
+                Delete
+              </button>
+            </div>
+
+            @if (editingTripId() === trip.id) {
+              <div class="st-editor" (click)="$event.stopPropagation()">
+                <label class="st-edit-field">
+                  <span>Trip title</span>
+                  <input
+                    type="text"
+                    [value]="editTitle()"
+                    (input)="onEditTitle($event)"
+                  />
+                </label>
+
+                @if (trip.flights.length > 0) {
+                  <label class="st-edit-field">
+                    <span>Departure gate</span>
+                    <input
+                      type="text"
+                      placeholder="C52"
+                      [value]="editGate()"
+                      (input)="onEditGate($event)"
+                    />
+                  </label>
+                }
+
+                <label class="st-edit-field">
+                  <span>Notes</span>
+                  <textarea
+                    rows="2"
+                    placeholder="Confirmation code, hotel check-in, platform notes…"
+                    [value]="editNotes()"
+                    (input)="onEditNotes($event)"
+                  ></textarea>
+                </label>
+
+                <div class="st-edit-alerts">
+                  <span class="st-edit-alerts-title">Departure reminders</span>
+                  <div class="st-preset-grid">
+                    @for (p of alertPresets; track p.minutes) {
+                      <button
+                        type="button"
+                        class="st-preset-btn"
+                        [class.st-preset-btn--on]="editAlerts().includes(p.minutes)"
+                        (click)="toggleEditAlert(p.minutes)"
+                      >
+                        {{ p.label }}
+                      </button>
+                    }
+                  </div>
+                </div>
+
+                <div class="st-editor-btns">
+                  <button type="button" class="st-secondary-btn" (click)="editingTripId.set(null)">
+                    Cancel
+                  </button>
+                  <button type="button" class="st-primary-btn" (click)="saveEdit(trip)">
+                    Save changes
+                  </button>
+                </div>
+              </div>
+            }
+          </article>
+        }
+      </div>
+    }
+  }
+</div>

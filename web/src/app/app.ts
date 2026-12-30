@@ -23,13 +23,21 @@ import {
   SbbPearlChain,
   SbbPearlChainNode,
 } from '@sbb-esta/lyne-angular/pearl-chain';
+import { AccountPanelComponent } from './components/account-panel/account-panel';
+import { AuthModalComponent } from './components/auth-modal/auth-modal';
+import {
+  FlightBuilderPanelComponent,
+  FlightProposalSelection,
+} from './components/flight-builder-panel/flight-builder-panel';
 import { GoNavigationPanelComponent } from './components/go-navigation-panel/go-navigation-panel';
 import { LocationAutocompleteComponent } from './components/location-autocomplete/location-autocomplete';
+import { SavedTripsPanelComponent } from './components/saved-trips-panel/saved-trips-panel';
 import { TripMapComponent } from './components/trip-map/trip-map';
 import {
   GatePinRequest,
   TripSummaryPanelComponent,
 } from './components/trip-summary-panel/trip-summary-panel';
+import { SavedFlightLegRecord, SavedTripRecord } from './models/account.model';
 import { RegionPreset, SelectedPlace } from './models/location.model';
 import {
   FlightModePreference,
@@ -40,10 +48,13 @@ import {
   RouteQueryResponse,
   UserFlightSpec,
 } from './models/routing.model';
+import { AuthService } from './services/auth.service';
 import { GeolocationService } from './services/geolocation.service';
 import { GoNavigationService } from './services/go-navigation.service';
 import { LocationIndexService } from './services/location-index.service';
+import { PlatformService } from './services/platform.service';
 import { RoutingService } from './services/routing.service';
+import { SavedTripsService } from './services/saved-trips.service';
 
 interface PearlNodeSpec {
   key: string;
@@ -134,8 +145,12 @@ function formatReadableDate(ymd: string): string {
   selector: 'app-root',
   standalone: true,
   imports: [
+    AccountPanelComponent,
+    AuthModalComponent,
+    FlightBuilderPanelComponent,
     GoNavigationPanelComponent,
     LocationAutocompleteComponent,
+    SavedTripsPanelComponent,
     TripMapComponent,
     TripSummaryPanelComponent,
     SbbClock,
@@ -153,6 +168,9 @@ function formatReadableDate(ymd: string): string {
   styleUrl: './app.css',
 })
 export class App implements OnInit, OnDestroy {
+  readonly auth = inject(AuthService);
+  readonly savedTrips = inject(SavedTripsService);
+  readonly platform = inject(PlatformService);
   private readonly geo = inject(GeolocationService);
   private readonly goNav = inject(GoNavigationService);
   private readonly locationIndex = inject(LocationIndexService);
@@ -170,6 +188,10 @@ export class App implements OnInit, OnDestroy {
   readonly defaultMapZoom = computed<number>(
     () => this.locationIndex.appConfig().defaultZoom,
   );
+
+  readonly activeSection = signal<'explore' | 'trips' | 'flights' | 'account'>('explore');
+  readonly readyTripId = signal<string | null>(null);
+  readonly saveToast = signal<string | null>(null);
 
   readonly origin = signal<SelectedPlace | null>(null);
   readonly destination = signal<SelectedPlace | null>(null);
@@ -203,7 +225,9 @@ export class App implements OnInit, OnDestroy {
 
   private userModifiedOrigin = false;
   private autoResumeGo = false;
+  private suppressAutoRoute = false;
   private pendingGpsTarget: 'origin' | 'destination' | null = null;
+  private toastTimer: ReturnType<typeof setTimeout> | null = null;
   private routeSub: Subscription | null = null;
   private nearestSub: Subscription | null = null;
   private presetSub: Subscription | null = null;
@@ -213,6 +237,18 @@ export class App implements OnInit, OnDestroy {
     this.isMobilePortrait.set(e.matches);
     if (!e.matches) {
       this.sheetTall.set(false);
+    }
+  };
+  private readonly onWindowOpenUrl = (ev: Event): void => {
+    const detail = (ev as CustomEvent<string>).detail;
+    if (typeof detail === 'string') {
+      this.handleOpenUrl(detail);
+    }
+  };
+  private readonly onSwMessage = (ev: MessageEvent): void => {
+    const data = ev.data as { type?: string; url?: string } | undefined;
+    if (data?.type === 'UMSTIEG_OPEN_URL' && data.url) {
+      this.handleOpenUrl(data.url);
     }
   };
 
@@ -237,6 +273,16 @@ export class App implements OnInit, OnDestroy {
   readonly selectedDraftDepAirport = computed<PublicAirportInfo | null>(() => {
     const code = this.draftDepIata();
     return this.airportsCatalog().find((a) => a.iata === code) ?? null;
+  });
+
+  readonly userInitials = computed<string>(() => {
+    const u = this.auth.user();
+    if (!u) return '';
+    return (u.displayName || u.email || 'U')
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase() || '')
+      .join('');
   });
 
   constructor() {
@@ -312,6 +358,11 @@ export class App implements OnInit, OnDestroy {
       const checkedBag = this.hasCheckedBag();
       const trusted = this.trustedTraveler();
       const uf = this.userFlight();
+
+      if (this.suppressAutoRoute) {
+        this.suppressAutoRoute = false;
+        return;
+      }
 
       this.routeSub?.unsubscribe();
       this.routeSub = null;
@@ -407,6 +458,16 @@ export class App implements OnInit, OnDestroy {
           },
         });
     });
+
+    effect(() => {
+      const authed = this.auth.isAuthenticated();
+      if (authed) {
+        untracked(() => {
+          void this.savedTrips.loadTrips();
+          void this.savedTrips.loadNotificationEndpoints();
+        });
+      }
+    });
   }
 
   ngOnInit(): void {
@@ -414,7 +475,25 @@ export class App implements OnInit, OnDestroy {
       this.mobileMq = window.matchMedia('(max-width: 639px) and (min-height: 501px)');
       this.isMobilePortrait.set(this.mobileMq.matches);
       this.mobileMq.addEventListener('change', this.onMobileMqChange);
+      window.addEventListener('umstieg:open-url', this.onWindowOpenUrl);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.addEventListener('message', this.onSwMessage);
+      }
     }
+
+    this.platform.registerDeepLinkHandler((url) => this.handleOpenUrl(url));
+
+    void this.auth.initialize().then(async () => {
+      if (this.auth.isAuthenticated()) {
+        await this.savedTrips.loadTrips();
+        await this.savedTrips.loadNotificationEndpoints();
+      } else {
+        await this.savedTrips.hydrateOfflineVault();
+      }
+      if (typeof window !== 'undefined') {
+        this.handleOpenUrl(window.location.pathname);
+      }
+    });
 
     this.airportsSub = this.routing.getFlightAirports().subscribe({
       next: (res) => {
@@ -428,11 +507,182 @@ export class App implements OnInit, OnDestroy {
 
   ngOnDestroy(): void {
     this.goNav.stop();
+    this.savedTrips.stopNotificationPolling();
+    if (this.toastTimer) clearTimeout(this.toastTimer);
     this.routeSub?.unsubscribe();
     this.nearestSub?.unsubscribe();
     this.presetSub?.unsubscribe();
     this.airportsSub?.unsubscribe();
     this.mobileMq?.removeEventListener('change', this.onMobileMqChange);
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('umstieg:open-url', this.onWindowOpenUrl);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', this.onSwMessage);
+      }
+    }
+  }
+
+  setSection(section: 'explore' | 'trips' | 'flights' | 'account'): void {
+    this.activeSection.set(section);
+    this.panelCollapsed.set(false);
+    if (section !== 'explore') {
+      this.panelView.set('planner');
+    }
+    if (section === 'trips' && this.auth.isAuthenticated()) {
+      void this.savedTrips.loadTrips();
+    }
+  }
+
+  onAuthenticated(): void {
+    void this.savedTrips.loadTrips();
+    void this.savedTrips.loadNotificationEndpoints();
+  }
+
+  saveCurrentItinerary(): void {
+    const trip = this.selectedItinerary();
+    const orig = this.origin();
+    const dest = this.destination();
+    if (!trip || !orig || !dest) {
+      return;
+    }
+    this.saveItineraryWithAuth(trip, orig, dest);
+  }
+
+  saveExploreTrip(trip: Itinerary, ev: Event): void {
+    ev.stopPropagation();
+    const orig = this.origin();
+    const dest = this.destination();
+    if (!orig || !dest) {
+      return;
+    }
+    this.saveItineraryWithAuth(trip, orig, dest);
+  }
+
+  private saveItineraryWithAuth(
+    trip: Itinerary,
+    orig: SelectedPlace,
+    dest: SelectedPlace,
+    flights?: SavedFlightLegRecord[],
+  ): void {
+    this.auth.requireAuth(
+      'Sign in to save this trip and receive travel-day departure alerts.',
+      () => {
+        void this.savedTrips
+          .saveTrip({
+            title: `${orig.label} → ${dest.label}`,
+            originPoint: {
+              label: orig.label,
+              lat: orig.lat,
+              lon: orig.lon,
+              stationId: orig.stationId,
+            },
+            destinationPoint: {
+              label: dest.label,
+              lat: dest.lat,
+              lon: dest.lon,
+              stationId: dest.stationId,
+            },
+            originTimezone:
+              orig.timezone ||
+              this.locationIndex.regionForCoords(orig.lat, orig.lon)?.timezone ||
+              'UTC',
+            itinerary: trip,
+            flights,
+          })
+          .then((saved) => {
+            if (saved) {
+              this.showSaveToast(`Saved "${saved.title}" to My Trips`);
+            }
+          });
+      },
+    );
+  }
+
+  onFlightProposalsGenerated(sel: FlightProposalSelection): void {
+    this.hydrateExternalItineraries(sel.origin, sel.destination, sel.itineraries, sel.selected);
+  }
+
+  onFlightProposalPreviewed(sel: FlightProposalSelection): void {
+    this.hydrateExternalItineraries(sel.origin, sel.destination, sel.itineraries, sel.selected);
+    this.activeSection.set('explore');
+    this.panelView.set('details');
+  }
+
+  onFlightProposalSave(sel: FlightProposalSelection): void {
+    this.hydrateExternalItineraries(sel.origin, sel.destination, sel.itineraries, sel.selected);
+    this.saveItineraryWithAuth(sel.selected, sel.origin, sel.destination, sel.flights);
+  }
+
+  onOpenSavedTripDetails(trip: SavedTripRecord): void {
+    const orig: SelectedPlace = {
+      kind: trip.originPoint.stationId ? 'station' : 'place',
+      label: trip.originPoint.label,
+      subtitle: 'Saved origin',
+      lat: trip.originPoint.lat,
+      lon: trip.originPoint.lon,
+      stationId: trip.originPoint.stationId,
+      timezone: trip.originTimezone,
+    };
+    const dest: SelectedPlace = {
+      kind: trip.destinationPoint.stationId ? 'station' : 'place',
+      label: trip.destinationPoint.label,
+      subtitle: 'Saved destination',
+      lat: trip.destinationPoint.lat,
+      lon: trip.destinationPoint.lon,
+      stationId: trip.destinationPoint.stationId,
+    };
+    this.hydrateExternalItineraries(orig, dest, [trip.itinerarySnapshot], trip.itinerarySnapshot);
+    this.activeSection.set('explore');
+    this.panelView.set('details');
+  }
+
+  onStartSavedTripGo(trip: SavedTripRecord): void {
+    this.readyTripId.set(null);
+    this.savedTrips.dismissBanner();
+    this.onOpenSavedTripDetails(trip);
+    this.startGoMode();
+  }
+
+  openAlertTrip(tripId: string): void {
+    this.savedTrips.dismissBanner();
+    this.activeSection.set('trips');
+    this.panelView.set('planner');
+    this.panelCollapsed.set(false);
+    this.readyTripId.set(tripId);
+    void this.savedTrips.recheckTrip(tripId);
+  }
+
+  private hydrateExternalItineraries(
+    orig: SelectedPlace,
+    dest: SelectedPlace,
+    itineraries: Itinerary[],
+    selected: Itinerary,
+  ): void {
+    this.suppressAutoRoute = true;
+    this.userModifiedOrigin = true;
+    this.origin.set(orig);
+    this.destination.set(dest);
+    this.routeResponse.set({
+      queryId: `ext-${Date.now()}`,
+      source: 'backend',
+      computedAtIso: new Date().toISOString(),
+      itineraries,
+    });
+    this.selectedItineraryId.set(selected.id);
+    this.focusedLegId.set(null);
+  }
+
+  private handleOpenUrl(rawUrl: string): void {
+    const match = /\/go\/([0-9a-fA-F-]{36})/.exec(rawUrl);
+    if (match) {
+      this.openAlertTrip(match[1]);
+    }
+  }
+
+  private showSaveToast(msg: string): void {
+    this.saveToast.set(msg);
+    if (this.toastTimer) clearTimeout(this.toastTimer);
+    this.toastTimer = setTimeout(() => this.saveToast.set(null), 4000);
   }
 
   onOriginSelected(place: SelectedPlace): void {

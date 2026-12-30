@@ -70,7 +70,7 @@
   } @else {
     <section
       class="planner-panel"
-      [class.planner-panel--details]="panelView() === 'details' && selectedItinerary() !== null"
+      [class.planner-panel--details]="(panelView() === 'details' && selectedItinerary() !== null) || activeSection() !== 'explore'"
       [class.planner-panel--go]="isGoMode()"
       [class.planner-panel--tall]="sheetTall()"
       aria-label="Route planner"
@@ -135,6 +135,19 @@
 
         <div class="header-actions">
           @if (panelView() === 'details' && selectedItinerary()) {
+            @if (auth.authConfig().mode !== 'disabled') {
+              <button
+                id="save-trip-detail-btn"
+                type="button"
+                class="save-trip-btn"
+                [disabled]="savedTrips.saving()"
+                aria-label="Save trip for later"
+                (click)="saveCurrentItinerary()"
+              >
+                <sbb-icon name="bookmark-small" class="save-trip-icon"></sbb-icon>
+                <span>Save</span>
+              </button>
+            }
             <button
               id="go-start-btn"
               type="button"
@@ -147,6 +160,26 @@
               </svg>
               <span>Go</span>
             </button>
+          } @else if (auth.authConfig().mode !== 'disabled' && !auth.isAuthenticated()) {
+            <button
+              id="header-signin-btn"
+              type="button"
+              class="header-signin-pill"
+              (click)="auth.openModal('Sign in to save trips and receive departure alerts.')"
+            >
+              Sign in
+            </button>
+          } @else if (auth.isAuthenticated()) {
+            <button
+              id="header-account-btn"
+              type="button"
+              class="header-avatar-btn"
+              [title]="auth.user()?.displayName || 'Account'"
+              aria-label="Account"
+              (click)="setSection('account')"
+            >
+              {{ userInitials() }}
+            </button>
           }
           <sbb-mini-button
             id="panel-collapse-btn"
@@ -158,6 +191,99 @@
         </div>
       </header>
 
+      @if (panelView() !== 'details') {
+        <nav class="section-nav" role="tablist" aria-label="Umstieg sections">
+          <button
+            id="nav-tab-explore"
+            type="button"
+            role="tab"
+            class="section-tab"
+            [class.section-tab--active]="activeSection() === 'explore'"
+            [attr.aria-selected]="activeSection() === 'explore'"
+            (click)="setSection('explore')"
+          >
+            <sbb-icon name="magnifying-glass-small" class="section-tab-icon"></sbb-icon>
+            <span>Explore</span>
+          </button>
+          @if (auth.authConfig().mode !== 'disabled') {
+            <button
+              id="nav-tab-trips"
+              type="button"
+              role="tab"
+              class="section-tab"
+              [class.section-tab--active]="activeSection() === 'trips'"
+              [attr.aria-selected]="activeSection() === 'trips'"
+              (click)="setSection('trips')"
+            >
+              <sbb-icon name="bookmark-small" class="section-tab-icon"></sbb-icon>
+              <span>My Trips</span>
+              @if (savedTrips.upcomingCount() > 0) {
+                <span class="section-badge tabular-nums">{{ savedTrips.upcomingCount() }}</span>
+              }
+            </button>
+          }
+          <button
+            id="nav-tab-flights"
+            type="button"
+            role="tab"
+            class="section-tab"
+            [class.section-tab--active]="activeSection() === 'flights'"
+            [attr.aria-selected]="activeSection() === 'flights'"
+            (click)="setSection('flights')"
+          >
+            <sbb-icon name="airplane-small" class="section-tab-icon"></sbb-icon>
+            <span>Flights</span>
+          </button>
+          @if (auth.authConfig().mode !== 'disabled') {
+            <button
+              id="nav-tab-account"
+              type="button"
+              role="tab"
+              class="section-tab"
+              [class.section-tab--active]="activeSection() === 'account'"
+              [attr.aria-selected]="activeSection() === 'account'"
+              (click)="setSection('account')"
+            >
+              <sbb-icon name="user-small" class="section-tab-icon"></sbb-icon>
+              <span>{{ auth.isAuthenticated() ? 'Account' : 'Sign in' }}</span>
+            </button>
+          }
+        </nav>
+      }
+
+      @if (savedTrips.activeBanner(); as alert) {
+        <div id="travel-day-alert-banner" class="alert-banner" role="status">
+          <div class="alert-banner-copy">
+            <strong>{{ alert.title }}</strong>
+            <span>{{ alert.message }}</span>
+          </div>
+          <button
+            type="button"
+            class="alert-banner-go"
+            (click)="openAlertTrip(alert.tripId)"
+          >
+            Check &amp; Go
+          </button>
+          <button
+            type="button"
+            class="alert-banner-close"
+            aria-label="Dismiss alert"
+            (click)="savedTrips.dismissBanner()"
+          >
+            <sbb-icon name="cross-small"></sbb-icon>
+          </button>
+        </div>
+      }
+
+      @if (saveToast(); as toast) {
+        <div id="save-trip-toast" class="save-toast" role="status">
+          <span>{{ toast }}</span>
+          <button type="button" class="save-toast-link" (click)="setSection('trips')">
+            View
+          </button>
+        </div>
+      }
+
       @if (panelView() === 'details' && selectedItinerary(); as trip) {
         <app-trip-summary-panel
           [itinerary]="trip"
@@ -165,6 +291,27 @@
           (legSelected)="onLegFocused($event)"
           (gatePinned)="onGatePinned($event)"
         />
+      } @else if (activeSection() === 'trips') {
+        <app-saved-trips-panel
+          [readyTripId]="readyTripId()"
+          (openTripDetails)="onOpenSavedTripDetails($event)"
+          (startTripGo)="onStartSavedTripGo($event)"
+          (switchToFlightBuilder)="setSection('flights')"
+          (switchToExplore)="setSection('explore')"
+          (dismissReadySheet)="readyTripId.set(null)"
+        />
+      } @else if (activeSection() === 'flights') {
+        <app-flight-builder-panel
+          [airports]="airportsCatalog()"
+          [geoState]="geoState()"
+          [savingTrip]="savedTrips.saving()"
+          (proposalsGenerated)="onFlightProposalsGenerated($event)"
+          (proposalPreviewed)="onFlightProposalPreviewed($event)"
+          (saveProposalRequested)="onFlightProposalSave($event)"
+          (useCurrentLocation)="onUseCurrentLocation($event)"
+        />
+      } @else if (activeSection() === 'account') {
+        <app-account-panel />
       } @else {
         <div class="search-card">
           <div class="search-inputs">
@@ -502,6 +649,18 @@
                         @if (formatFare(trip); as fare) {
                           <span class="trip-fare">{{ fare }}</span>
                         }
+                        @if (auth.authConfig().mode !== 'disabled') {
+                          <span
+                            class="trip-save-mini"
+                            role="button"
+                            tabindex="0"
+                            title="Save trip"
+                            (click)="saveExploreTrip(trip, $event)"
+                            (keydown.enter)="saveExploreTrip(trip, $event)"
+                          >
+                            <sbb-icon name="bookmark-small" class="trip-save-mini-icon"></sbb-icon>
+                          </span>
+                        }
                       </span>
                     </div>
                   </button>
@@ -533,4 +692,6 @@
       }
     </section>
   }
+
+  <app-auth-modal (authenticated)="onAuthenticated()" />
 </main>
