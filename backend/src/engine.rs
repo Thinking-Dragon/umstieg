@@ -10,10 +10,13 @@ use serde::Serialize;
 
 use crate::cache::{RouteCache, RouteCacheKey};
 use crate::cluster::ClusterNode;
+use crate::flights::AirportRegistry;
 use crate::loader::load_or_build_network;
-use crate::model::{Itinerary, RouteQueryRequest, TransitNetwork};
-use crate::ticketing::attach_ticketing;
+use crate::model::{FlightModePreference, Itinerary, RouteQueryRequest, TransitNetwork};
+use crate::regions::RegionRegistry;
+use crate::ticketing::TariffRegistry;
 use crate::transfer_patterns::{RealtimeTripDelay, TransferPatternIndex};
+use crate::transit_shapes::TransitShapeStore;
 use crate::walk_graph::WalkGraph;
 
 #[derive(Debug, Clone, Serialize)]
@@ -50,6 +53,10 @@ pub struct TransitSnapshot {
     pub network: Arc<TransitNetwork>,
     pub tp_index: Arc<TransferPatternIndex>,
     pub walk_graph: Option<Arc<WalkGraph>>,
+    pub transit_shapes: Option<Arc<TransitShapeStore>>,
+    pub regions: Arc<RegionRegistry>,
+    pub tariffs: Arc<TariffRegistry>,
+    pub airports: Arc<AirportRegistry>,
 }
 
 pub struct RoutingEngine {
@@ -71,7 +78,7 @@ impl RoutingEngine {
         cluster: ClusterNode,
         enable_l2_cache: bool,
     ) -> Self {
-        let version = format!("ch-{}-{}", network.epoch_start_date, network.pattern_trips.len());
+        let version = format!("ds-{}-{}", network.epoch_start_date, network.pattern_trips.len());
         let hubs = tp_index.num_hubs.max(1);
         Self::with_version(
             version,
@@ -101,6 +108,10 @@ impl RoutingEngine {
         default_hubs: usize,
     ) -> Self {
         let node_id = cluster.raw().status().id;
+        let regions = Arc::new(RegionRegistry::load_from_dirs(&clean_dir, &snapshot_dir));
+        let tariffs = Arc::new(TariffRegistry::load_from_dirs(&clean_dir, &snapshot_dir));
+        let airports = Arc::new(AirportRegistry::load_from_dirs(&clean_dir, &snapshot_dir));
+        let transit_shapes = TransitShapeStore::load_optional(&snapshot_dir, &clean_dir).map(Arc::new);
         let snap = Arc::new(TransitSnapshot {
             version,
             clean_dir,
@@ -108,6 +119,10 @@ impl RoutingEngine {
             network,
             tp_index,
             walk_graph,
+            transit_shapes,
+            regions,
+            tariffs,
+            airports,
         });
         Self {
             active: RwLock::new(snap),
@@ -126,26 +141,84 @@ impl RoutingEngine {
         self.active.read().clone()
     }
 
+    fn run_route_with_flights(
+        snap: &TransitSnapshot,
+        req: &RouteQueryRequest,
+        rt_delays: &FxHashMap<u32, RealtimeTripDelay>,
+    ) -> Vec<Itinerary> {
+        let prefer_flights = req
+            .flight_options
+            .as_ref()
+            .map(|o| o.user_flight.is_some() || o.mode == FlightModePreference::Prefer)
+            .unwrap_or(false);
+
+        let mut ground = snap.tp_index.route(&snap.network, req, rt_delays);
+        for it in &mut ground {
+            if let Some(wg) = &snap.walk_graph {
+                wg.enhance_itinerary(it);
+            }
+            if let Some(ts) = &snap.transit_shapes {
+                ts.enhance_itinerary(it);
+            }
+            snap.tariffs.attach_ticketing(it);
+        }
+
+        let mut flights = snap.airports.compose_flight_itineraries(
+            &snap.network,
+            &snap.tp_index,
+            snap.walk_graph.as_deref(),
+            &snap.regions,
+            &snap.tariffs,
+            req,
+            rt_delays,
+        );
+        if let Some(ts) = &snap.transit_shapes {
+            for it in &mut flights {
+                ts.enhance_itinerary(it);
+            }
+        }
+
+        if flights.is_empty() {
+            return ground;
+        }
+        if ground.is_empty() {
+            return flights;
+        }
+        if prefer_flights {
+            let mut combined = flights;
+            combined.extend(ground.into_iter().take(2));
+            return combined;
+        }
+        let mut combined = ground;
+        combined.extend(flights.into_iter().take(2));
+        combined
+    }
+
     pub fn compute_uncached(
         &self,
         req: &RouteQueryRequest,
         rt_delays: &FxHashMap<u32, RealtimeTripDelay>,
     ) -> Vec<Itinerary> {
         let snap = self.active_snapshot();
-        let mut itineraries = snap.tp_index.route(&snap.network, req, rt_delays);
-        for it in &mut itineraries {
-            if let Some(wg) = &snap.walk_graph {
-                wg.enhance_itinerary(it);
-            }
-            attach_ticketing(it);
-        }
-        itineraries
+        Self::run_route_with_flights(&snap, req, rt_delays)
     }
 
     pub async fn query(&self, req: &RouteQueryRequest) -> RouteExecution {
         let start = Instant::now();
         let epoch = self.cluster.cache_epoch();
-        let key = RouteCacheKey::from_request(req, epoch);
+        let snap = self.active_snapshot();
+        let origin_tz = req
+            .origin
+            .station_id
+            .and_then(|sid| snap.network.stations.get(sid as usize))
+            .map(|s| s.timezone.as_str())
+            .filter(|tz| !tz.is_empty())
+            .unwrap_or_else(|| {
+                snap.regions
+                    .timezone_for_coords(req.origin.lat, req.origin.lon)
+                    .unwrap_or("UTC")
+            });
+        let key = RouteCacheKey::from_request(req, epoch, origin_tz);
 
         if let Some((cached, tier)) = self
             .cache
@@ -165,18 +238,11 @@ impl RoutingEngine {
             };
         }
 
-        let snap = self.active_snapshot();
         let rt_handle = self.cluster.rt_overlays_handle();
-        let mut itineraries = {
+        let itineraries = {
             let guard = rt_handle.read();
-            snap.tp_index.route(&snap.network, req, &guard)
+            Self::run_route_with_flights(&snap, req, &guard)
         };
-        for it in &mut itineraries {
-            if let Some(wg) = &snap.walk_graph {
-                wg.enhance_itinerary(it);
-            }
-            attach_ticketing(it);
-        }
         let arc_it = Arc::new(itineraries);
         self.cache.put_l1(key.clone(), arc_it.clone());
 
@@ -226,6 +292,12 @@ impl RoutingEngine {
         let patterns = network.patterns.len();
         let trips = network.pattern_trips.len();
         let actual_hubs = tp_index.num_hubs;
+        let regions = Arc::new(RegionRegistry::load_from_dirs(&clean_dir, &snapshot_dir));
+        let tariffs = Arc::new(TariffRegistry::load_from_dirs(&clean_dir, &snapshot_dir));
+        let prev_live = self.active_snapshot().airports.live_state.read().clone();
+        let airports = Arc::new(AirportRegistry::load_from_dirs(&clean_dir, &snapshot_dir));
+        *airports.live_state.write() = prev_live;
+        let transit_shapes = TransitShapeStore::load_optional(&snapshot_dir, &clean_dir).map(Arc::new);
 
         let new_snap = Arc::new(TransitSnapshot {
             version: dataset_version.clone(),
@@ -234,6 +306,10 @@ impl RoutingEngine {
             network: Arc::new(network),
             tp_index: Arc::new(tp_index),
             walk_graph: walk_graph.map(Arc::new),
+            transit_shapes,
+            regions,
+            tariffs,
+            airports,
         });
         *self.active.write() = new_snap;
 

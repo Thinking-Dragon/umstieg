@@ -31,7 +31,8 @@ fn synthetic_network(extra_station: bool) -> TransitNetwork {
             lon: 8.5402,
             default_min_transfer_s: 180,
             modes_mask: 2,
-            in_switzerland: true,
+            region_id: "CH".to_string(),
+            timezone: "Europe/Zurich".to_string(),
             rank: 1000,
         },
         Station {
@@ -42,7 +43,8 @@ fn synthetic_network(extra_station: bool) -> TransitNetwork {
             lon: 7.4391,
             default_min_transfer_s: 180,
             modes_mask: 2,
-            in_switzerland: true,
+            region_id: "CH".to_string(),
+            timezone: "Europe/Zurich".to_string(),
             rank: 900,
         },
         Station {
@@ -53,7 +55,8 @@ fn synthetic_network(extra_station: bool) -> TransitNetwork {
             lon: 6.1424,
             default_min_transfer_s: 180,
             modes_mask: 2,
-            in_switzerland: true,
+            region_id: "CH".to_string(),
+            timezone: "Europe/Zurich".to_string(),
             rank: 850,
         },
     ];
@@ -66,13 +69,15 @@ fn synthetic_network(extra_station: bool) -> TransitNetwork {
             lon: 6.6291,
             default_min_transfer_s: 180,
             modes_mask: 2,
-            in_switzerland: true,
+            region_id: "CH".to_string(),
+            timezone: "Europe/Zurich".to_string(),
             rank: 800,
         });
     }
     let agencies = vec![Agency {
         id: 0,
         name: "SBB CFF FFS".to_string(),
+        timezone: "Europe/Zurich".to_string(),
     }];
     let routes = vec![
         RouteInfo {
@@ -349,6 +354,7 @@ async fn three_node_quorium_cluster_and_http_api() {
             station_id: Some(2),
         },
         departure_time_iso: "2026-12-22T07:50:00+01:00".to_string(),
+        flight_options: None,
     };
 
     let exec1 = engine1.query(&req).await;
@@ -468,8 +474,12 @@ fn walk_graph_follows_street_corner() {
 
 #[test]
 fn ticketing_computes_artm_and_swiss_zones() {
-    use umstieg_backend::model::{Itinerary, RouteStopPoint, TripLeg};
-    use umstieg_backend::ticketing::attach_ticketing;
+    use std::path::Path;
+    use umstieg_backend::model::{Itinerary, RouteStopPoint, TripLeg, fold_text};
+    use umstieg_backend::ticketing::TariffRegistry;
+
+    let tariffs = TariffRegistry::load_from_dirs(Path::new("../regions"), Path::new("../regions"));
+    assert!(tariffs.systems.len() >= 2);
 
     let mut rem_ab = Itinerary {
         id: "rem-ab".to_string(),
@@ -484,7 +494,7 @@ fn ticketing_computes_artm_and_swiss_zones() {
         legs: vec![TripLeg {
             id: "leg-1".to_string(),
             mode: "tram".to_string(),
-            mode_label: "REM".to_string(),
+            mode_label: "Tram / Light Rail".to_string(),
             line_short_name: Some("A1".to_string()),
             headsign: Some("Brossard".to_string()),
             operator: Some("Réseau express métropolitain".to_string()),
@@ -513,18 +523,22 @@ fn ticketing_computes_artm_and_swiss_zones() {
             color: "#72bf44".to_string(),
             is_dashed: None,
             notes: None,
+            flight_meta: None,
         }],
         transfers: Vec::new(),
-        fare_estimate_chf: 0.0,
+        fare_estimate: 0.0,
+        fare_currency: None,
         ticketing: None,
+        ticketing_segments: Vec::new(),
     };
-    attach_ticketing(&mut rem_ab);
+    tariffs.attach_ticketing(&mut rem_ab);
     let t_ab = rem_ab.ticketing.as_ref().expect("artm ab ticketing");
     assert_eq!(t_ab.authority, "ARTM");
     assert_eq!(t_ab.product_name, "1-trip, All Modes AB");
     assert_eq!(t_ab.regular_fare, 5.0);
     assert_eq!(t_ab.zones, vec!["Zone A", "Zone B"]);
-    assert!(!t_ab.links.is_empty());
+    assert_eq!(t_ab.links[0].url, "https://chronoapp.quebec/en");
+    assert_eq!(rem_ab.fare_currency.as_deref(), Some("CAD"));
 
     let mut yul = rem_ab.clone();
     yul.legs[0].mode = "bus".to_string();
@@ -532,7 +546,7 @@ fn ticketing_computes_artm_and_swiss_zones() {
     yul.legs[0].to.name = "YUL Aéroport Montréal-Trudeau".to_string();
     yul.legs[0].to.lat = 45.4576;
     yul.legs[0].to.lon = -73.7511;
-    attach_ticketing(&mut yul);
+    tariffs.attach_ticketing(&mut yul);
     let t_yul = yul.ticketing.expect("747 ticketing");
     assert_eq!(t_yul.regular_fare, 11.25);
     assert_eq!(t_yul.zones, vec!["Zone A"]);
@@ -547,13 +561,56 @@ fn ticketing_computes_artm_and_swiss_zones() {
     zvv.legs[0].to.lat = 47.4504;
     zvv.legs[0].to.lon = 8.5623;
     zvv.legs[0].to.time_iso = "2026-12-28T09:10:00+01:00".to_string();
-    attach_ticketing(&mut zvv);
+    tariffs.attach_ticketing(&mut zvv);
     let t_zvv = zvv.ticketing.expect("zvv ticketing");
     assert_eq!(t_zvv.authority, "ZVV");
     assert_eq!(t_zvv.currency, "CHF");
     assert_eq!(t_zvv.regular_fare, 7.40);
     assert_eq!(t_zvv.reduced_fare, Some(3.70));
     assert_eq!(t_zvv.zones, vec!["ZVV 110", "ZVV 121"]);
+
+    let mut tokyo = rem_ab.clone();
+    tokyo.departure_time_iso = "2026-12-28T09:00:00+09:00".to_string();
+    tokyo.legs[0].from.name = "東京駅".to_string();
+    tokyo.legs[0].from.lat = 35.6812;
+    tokyo.legs[0].from.lon = 139.7671;
+    tokyo.legs[0].to.name = "新宿駅".to_string();
+    tokyo.legs[0].to.lat = 35.6896;
+    tokyo.legs[0].to.lon = 139.7006;
+    tariffs.attach_ticketing(&mut tokyo);
+    assert!(tokyo.ticketing.is_none());
+    assert_eq!(tokyo.fare_estimate, 0.0);
+    assert!(tokyo.fare_currency.is_none());
+    assert_eq!(fold_text("東京駅 Łódź"), "東京駅 lodz");
 }
+
+#[test]
+fn flight_registry_and_great_circle_arc_work() {
+    use std::path::Path;
+    use umstieg_backend::flights::{AirportRegistry, great_circle_arc};
+
+    let reg = AirportRegistry::load_from_dirs(
+        Path::new("../datasets/clean"),
+        Path::new("../regions"),
+    );
+    assert!(reg.airports.len() >= 12);
+    let yul = reg.by_iata("YUL").expect("YUL airport");
+    let yvr = reg.by_iata("YVR").expect("YVR airport");
+    assert!(yul.us_preclearance);
+    assert!(yvr.us_preclearance);
+    assert!(reg.gate_count("YUL") > 0);
+    assert!(reg.gate_count("YVR") > 0);
+    assert!(reg.gate_count("ZRH") > 0);
+
+    let sample = reg.sample_gates("YVR", 1);
+    assert!(!sample.is_empty());
+    let g = reg.lookup_gate("YVR", &sample[0]).expect("YVR gate lookup");
+    assert!((g.lat - yvr.lat).abs() < 0.05);
+
+    let arc = great_circle_arc(yul.lat, yul.lon, yvr.lat, yvr.lon, 32);
+    assert_eq!(arc.len(), 33);
+    assert!(arc[16][0] > yul.lat && arc[16][0] > yvr.lat);
+}
+
 
 

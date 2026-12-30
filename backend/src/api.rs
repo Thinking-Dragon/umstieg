@@ -13,7 +13,9 @@ use tower_http::cors::{Any, CorsLayer};
 use crate::cache::CacheStats;
 use crate::cluster::{ClusterHealthSnapshot, ClusterMetadata, RealtimeOverlay};
 use crate::engine::{DatasetReloadResult, RoutingEngine};
+use crate::flights::PublicAirportsResponse;
 use crate::model::{PlaceSearchHit, RouteQueryRequest, StationSearchHit};
+use crate::regions::PublicAppConfig;
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +25,7 @@ struct HealthResponse {
     stations: usize,
     places: usize,
     walk_nodes: usize,
+    transit_shape_hops: usize,
     patterns: usize,
     trips: usize,
     hubs: usize,
@@ -34,6 +37,10 @@ struct HealthResponse {
 struct StationSearchParams {
     #[serde(default)]
     q: String,
+    #[serde(default)]
+    lat: Option<f64>,
+    #[serde(default)]
+    lon: Option<f64>,
     #[serde(default = "default_search_limit")]
     limit: usize,
 }
@@ -99,7 +106,7 @@ struct ClusterStateResponse {
 struct StationCatalogResponse {
     version: String,
     count: usize,
-    stations: Vec<(u32, String, f64, f64, u16, u8, &'static str, u32)>,
+    stations: Vec<(u32, String, f64, f64, u16, String, String, u32)>,
 }
 
 pub fn build_router(engine: Arc<RoutingEngine>) -> Router {
@@ -109,6 +116,8 @@ pub fn build_router(engine: Arc<RoutingEngine>) -> Router {
         .allow_headers(Any);
 
     Router::new()
+        .route("/api/v1/config", get(handle_config))
+        .route("/api/v1/flights/airports", get(handle_flight_airports))
         .route("/api/v1/routes", post(handle_routes))
         .route("/api/v1/stations/search", get(handle_station_search))
         .route("/api/v1/stations/catalog", get(handle_station_catalog))
@@ -122,6 +131,18 @@ pub fn build_router(engine: Arc<RoutingEngine>) -> Router {
         .layer(CompressionLayer::new())
         .layer(cors)
         .with_state(engine)
+}
+
+async fn handle_config(State(engine): State<Arc<RoutingEngine>>) -> Json<PublicAppConfig> {
+    let snap = engine.active_snapshot();
+    Json(snap.regions.public_config())
+}
+
+async fn handle_flight_airports(
+    State(engine): State<Arc<RoutingEngine>>,
+) -> Json<PublicAirportsResponse> {
+    let snap = engine.active_snapshot();
+    Json(snap.airports.public_airports_response())
 }
 
 async fn handle_routes(
@@ -146,7 +167,10 @@ async fn handle_station_search(
 ) -> Json<Vec<StationSearchHit>> {
     let snap = engine.active_snapshot();
     let limit = params.limit.clamp(1, 50);
-    Json(snap.network.search_stations(&params.q, limit))
+    Json(
+        snap.network
+            .search_stations(&params.q, params.lat, params.lon, limit),
+    )
 }
 
 async fn handle_place_search(
@@ -165,7 +189,7 @@ async fn handle_station_catalog(
     State(engine): State<Arc<RoutingEngine>>,
 ) -> Json<StationCatalogResponse> {
     let snap = engine.active_snapshot();
-    let stations: Vec<(u32, String, f64, f64, u16, u8, &'static str, u32)> = snap
+    let stations: Vec<(u32, String, f64, f64, u16, String, String, u32)> = snap
         .network
         .rank_order
         .iter()
@@ -177,8 +201,8 @@ async fn handle_station_catalog(
                 ((st.lat as f64) * 100_000.0).round() / 100_000.0,
                 ((st.lon as f64) * 100_000.0).round() / 100_000.0,
                 st.modes_mask,
-                if st.in_switzerland { 1 } else { 0 },
-                "",
+                st.region_id.clone(),
+                st.timezone.clone(),
                 st.rank,
             )
         })
@@ -202,6 +226,11 @@ async fn handle_health(State(engine): State<Arc<RoutingEngine>>) -> Json<HealthR
             .walk_graph
             .as_ref()
             .map(|g| g.node_lats.len())
+            .unwrap_or(0),
+        transit_shape_hops: snap
+            .transit_shapes
+            .as_ref()
+            .map(|s| s.hop_count())
             .unwrap_or(0),
         patterns: snap.network.patterns.len(),
         trips: snap.network.pattern_trips.len(),

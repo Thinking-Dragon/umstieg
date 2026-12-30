@@ -57,7 +57,7 @@ struct Args {
     #[arg(long, env = "UMSTIEG_SINGLE_NODE", default_value_t = true)]
     single_node: bool,
 
-    #[arg(long, env = "UMSTIEG_DATACENTER", default_value = "ch-zh-1")]
+    #[arg(long, env = "UMSTIEG_DATACENTER", default_value = "default")]
     datacenter: String,
 
     #[arg(long, env = "UMSTIEG_CACHE_CAPACITY", default_value_t = 65536)]
@@ -180,7 +180,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let dataset_version = args.dataset_version.unwrap_or_else(|| {
         format!(
-            "ch-{}-{}",
+            "ds-{}-{}",
             network.epoch_start_date,
             network.pattern_trips.len()
         )
@@ -219,6 +219,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         engine.clone(),
         Duration::from_secs(args.sync_poll_secs.max(1)),
     );
+    let flight_sync_handle = engine.active_snapshot().airports.spawn_background_sync();
 
     let router = build_router(engine);
     let listener = TcpListener::bind(args.http_bind).await?;
@@ -230,6 +231,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .await?;
 
+    flight_sync_handle.abort();
     sync_handle.abort();
     cluster.shutdown().await;
     Ok(())
