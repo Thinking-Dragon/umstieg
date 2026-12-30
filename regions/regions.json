@@ -1,0 +1,342 @@
+{
+  "version": 1,
+  "regions": [
+    {
+      "id": "CH",
+      "name": "Switzerland",
+      "countryCode": "CH",
+      "timezone": "Europe/Zurich",
+      "currency": "CHF",
+      "bbox": [45.75, 47.88, 5.85, 10.60],
+      "center": [46.8182, 8.2275],
+      "defaultZoom": 8,
+      "presets": [
+        {
+          "label": "Zürich HB → Bern",
+          "origin": "Zürich HB",
+          "destination": "Bern"
+        },
+        {
+          "label": "Zürich HB → Airport",
+          "origin": "Zürich HB",
+          "destination": "Zürich Flughafen"
+        }
+      ],
+      "gtfsFeeds": [
+        {
+          "id": "mdb-3619",
+          "url": "https://files.mobilitydatabase.org/mdb-3619/latest.zip",
+          "primary": true
+        },
+        {
+          "id": "mdb-2053",
+          "url": "https://files.mobilitydatabase.org/mdb-2053/latest.zip",
+          "primary": false
+        }
+      ],
+      "gbfsFeeds": [
+        {
+          "id": "gbfs-sharedmobility.ch",
+          "provider": "PubliBike",
+          "url": "https://www.sharedmobility.ch/gbfs.json",
+          "subfeeds": ["providers", "system_information", "station_information", "station_status", "free_bike_status"]
+        }
+      ],
+      "osm": {
+        "filename": "switzerland-latest.osm.pbf",
+        "url": "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf",
+        "bbox": [45.75, 47.88, 5.85, 10.60]
+      }
+    },
+    {
+      "id": "CA-QC",
+      "name": "Greater Montreal",
+      "countryCode": "CA",
+      "timezone": "America/Toronto",
+      "currency": "CAD",
+      "bbox": [44.85, 46.10, -74.75, -72.80],
+      "center": [45.5017, -73.5673],
+      "defaultZoom": 11,
+      "presets": [
+        {
+          "label": "Angrignon → Brossard",
+          "origin": "Station Angrignon",
+          "destination": "Station Brossard"
+        },
+        {
+          "label": "Berri-UQAM → YUL Airport",
+          "origin": "Station Berri-UQAM",
+          "destination": "YUL Aéroport Montréal-Trudeau"
+        }
+      ],
+      "gtfsFeeds": [
+        { "id": "mdb-2126", "url": "https://files.mobilitydatabase.org/mdb-2126/latest.zip", "primary": true },
+        { "id": "tld-6691", "url": "https://files.mobilitydatabase.org/tld-6691/latest.zip", "primary": false },
+        { "id": "mdb-748", "url": "https://files.mobilitydatabase.org/mdb-748/latest.zip", "primary": false },
+        { "id": "mdb-751", "url": "https://files.mobilitydatabase.org/mdb-751/latest.zip", "primary": false },
+        { "id": "mdb-3190", "url": "https://files.mobilitydatabase.org/mdb-3190/latest.zip", "primary": false },
+        { "id": "mdb-741", "url": "https://files.mobilitydatabase.org/mdb-741/latest.zip", "primary": false },
+        { "id": "mdb-742", "url": "https://files.mobilitydatabase.org/mdb-742/latest.zip", "primary": false },
+        { "id": "mdb-743", "url": "https://files.mobilitydatabase.org/mdb-743/latest.zip", "primary": false },
+        { "id": "mdb-744", "url": "https://files.mobilitydatabase.org/mdb-744/latest.zip", "primary": false },
+        { "id": "mdb-750", "url": "https://files.mobilitydatabase.org/mdb-750/latest.zip", "primary": false },
+        { "id": "mdb-752", "url": "https://files.mobilitydatabase.org/mdb-752/latest.zip", "primary": false },
+        { "id": "mdb-753", "url": "https://files.mobilitydatabase.org/mdb-753/latest.zip", "primary": false },
+        { "id": "mdb-754", "url": "https://files.mobilitydatabase.org/mdb-754/latest.zip", "primary": false },
+        { "id": "mdb-755", "url": "https://files.mobilitydatabase.org/mdb-755/latest.zip", "primary": false },
+        { "id": "mdb-2142", "url": "https://files.mobilitydatabase.org/mdb-2142/latest.zip", "primary": false },
+        { "id": "tld-5630", "url": "https://files.mobilitydatabase.org/tld-5630/latest.zip", "primary": false },
+        { "id": "tld-5722", "url": "https://files.mobilitydatabase.org/tld-5722/latest.zip", "primary": false },
+        { "id": "tld-6692", "url": "https://files.mobilitydatabase.org/tld-6692/latest.zip", "primary": false },
+        { "id": "mdb-735", "url": "https://files.mobilitydatabase.org/mdb-735/latest.zip", "primary": false }
+      ],
+      "gbfsFeeds": [
+        {
+          "id": "gbfs-Bixi_MTL",
+          "provider": "BIXI Montréal",
+          "url": "https://gbfs.velobixi.com/gbfs/gbfs.json",
+          "subfeeds": ["system_information", "station_information", "station_status"]
+        }
+      ],
+      "osm": {
+        "filename": "quebec-latest.osm.pbf",
+        "url": "https://download.geofabrik.de/north-america/canada/quebec-latest.osm.pbf",
+        "bbox": [45.15, 45.95, -74.35, -73.05]
+      }
+    },
+    {
+      "id": "CA-ON-GTA",
+      "name": "Greater Toronto Area",
+      "countryCode": "CA",
+      "timezone": "America/Toronto",
+      "currency": "CAD",
+      "bbox": [43.22, 44.50, -80.25, -78.55],
+      "center": [43.6532, -79.3832],
+      "defaultZoom": 11,
+      "presets": [
+        {
+          "label": "Union → Pearson Airport",
+          "origin": "UP Express Union Station",
+          "destination": "UP Express Pearson Airport"
+        },
+        {
+          "label": "Square One → Union Station",
+          "origin": "Square One",
+          "destination": "Union Station GO"
+        }
+      ],
+      "gtfsFeeds": [
+        { "id": "mdb-732", "url": "https://files.mobilitydatabase.org/mdb-732/latest.zip", "primary": true },
+        { "id": "mdb-1993", "url": "https://files.mobilitydatabase.org/mdb-1993/latest.zip", "primary": false },
+        { "id": "mdb-1995", "url": "https://files.mobilitydatabase.org/mdb-1995/latest.zip", "primary": false },
+        { "id": "mdb-730", "url": "https://files.mobilitydatabase.org/mdb-730/latest.zip", "primary": false },
+        { "id": "mdb-728", "url": "https://files.mobilitydatabase.org/mdb-728/latest.zip", "primary": false },
+        { "id": "mdb-1994", "url": "https://files.mobilitydatabase.org/mdb-1994/latest.zip", "primary": false },
+        { "id": "mdb-726", "url": "https://files.mobilitydatabase.org/mdb-726/latest.zip", "primary": false },
+        { "id": "mdb-725", "url": "https://files.mobilitydatabase.org/mdb-725/latest.zip", "primary": false },
+        { "id": "mdb-724", "url": "https://files.mobilitydatabase.org/mdb-724/latest.zip", "primary": false },
+        { "id": "mdb-759", "url": "https://files.mobilitydatabase.org/mdb-759/latest.zip", "primary": false },
+        { "id": "hsr-hamilton", "url": "https://opendata.hamilton.ca/GTFS-Static/google_transit.zip", "primary": false }
+      ],
+      "gbfsFeeds": [
+        {
+          "id": "gbfs-bikeshare-toronto",
+          "provider": "Bike Share Toronto",
+          "url": "https://tor.publicbikesystem.net/ube/gbfs/v1/",
+          "subfeeds": ["system_information", "station_information", "station_status"]
+        }
+      ],
+      "osm": {
+        "filename": "ontario-latest.osm.pbf",
+        "url": "https://download.geofabrik.de/north-america/canada/ontario-latest.osm.pbf",
+        "bbox": [43.22, 44.20, -80.05, -78.70]
+      }
+    },
+    {
+      "id": "US-NY-NYC",
+      "name": "New York City",
+      "countryCode": "US",
+      "timezone": "America/New_York",
+      "currency": "USD",
+      "bbox": [40.45, 41.45, -74.55, -73.00],
+      "center": [40.7128, -74.0060],
+      "defaultZoom": 11,
+      "presets": [
+        {
+          "label": "Times Sq → Wall St",
+          "origin": "Times Sq-42 St",
+          "destination": "Wall St"
+        },
+        {
+          "label": "Grand Central → Williamsburg",
+          "origin": "Grand Central-42 St",
+          "destination": "Bedford Av"
+        }
+      ],
+      "gtfsFeeds": [
+        { "id": "mdb-516", "url": "https://files.mobilitydatabase.org/mdb-516/latest.zip", "primary": true },
+        { "id": "mdb-513", "url": "https://files.mobilitydatabase.org/mdb-513/latest.zip", "primary": false },
+        { "id": "mdb-512", "url": "https://files.mobilitydatabase.org/mdb-512/latest.zip", "primary": false },
+        { "id": "mdb-520", "url": "https://files.mobilitydatabase.org/mdb-520/latest.zip", "primary": false },
+        { "id": "mdb-528", "url": "https://files.mobilitydatabase.org/mdb-528/latest.zip", "primary": false },
+        { "id": "mdb-514", "url": "https://files.mobilitydatabase.org/mdb-514/latest.zip", "primary": false },
+        { "id": "mdb-510", "url": "https://files.mobilitydatabase.org/mdb-510/latest.zip", "primary": false },
+        { "id": "mdb-507", "url": "https://files.mobilitydatabase.org/mdb-507/latest.zip", "primary": false },
+        { "id": "mdb-524", "url": "https://files.mobilitydatabase.org/mdb-524/latest.zip", "primary": false },
+        { "id": "mdb-3696", "url": "https://files.mobilitydatabase.org/mdb-3696/latest.zip", "primary": false },
+        { "id": "mdb-515", "url": "https://files.mobilitydatabase.org/mdb-515/latest.zip", "primary": false },
+        { "id": "mdb-518", "url": "https://files.mobilitydatabase.org/mdb-518/latest.zip", "primary": false },
+        { "id": "mdb-509", "url": "https://files.mobilitydatabase.org/mdb-509/latest.zip", "primary": false },
+        { "id": "mdb-2353", "url": "https://files.mobilitydatabase.org/mdb-2353/latest.zip", "primary": false },
+        { "id": "mdb-521", "url": "https://files.mobilitydatabase.org/mdb-521/latest.zip", "primary": false }
+      ],
+      "gbfsFeeds": [
+        {
+          "id": "gbfs-citibike-nyc",
+          "provider": "Citi Bike",
+          "url": "https://gbfs.citibikenyc.com/gbfs/2.3/gbfs.json",
+          "subfeeds": ["system_information", "station_information", "station_status"]
+        }
+      ],
+      "osm": [
+        {
+          "filename": "new-york-latest.osm.pbf",
+          "url": "https://download.geofabrik.de/north-america/us/new-york-latest.osm.pbf",
+          "bbox": [40.48, 41.15, -74.26, -73.50]
+        },
+        {
+          "filename": "new-jersey-latest.osm.pbf",
+          "url": "https://download.geofabrik.de/north-america/us/new-jersey-latest.osm.pbf",
+          "bbox": [40.55, 41.00, -74.35, -73.95]
+        }
+      ]
+    },
+    {
+      "id": "US-NY-BUF",
+      "name": "Buffalo & Niagara",
+      "countryCode": "US",
+      "timezone": "America/New_York",
+      "currency": "USD",
+      "bbox": [42.55, 43.22, -79.42, -78.40],
+      "center": [42.9600, -78.9500],
+      "defaultZoom": 10,
+      "presets": [
+        {
+          "label": "Canalside → University Station",
+          "origin": "Canalside Station",
+          "destination": "University Station"
+        },
+        {
+          "label": "Downtown → Buffalo Airport",
+          "origin": "Fountain Plaza Station",
+          "destination": "BNIA Driveway & BNIA Terminal"
+        }
+      ],
+      "gtfsFeeds": [
+        { "id": "tld-401", "url": "https://files.mobilitydatabase.org/tld-401/latest.zip", "primary": true },
+        { "id": "nfta-rail", "url": "https://metro.nfta.com/__googletransit/rail/google_transit.zip", "primary": false },
+        { "id": "nrt-niagara", "url": "http://68.71.24.110/gtfs/GTFSExport.zip", "primary": false }
+      ],
+      "gbfsFeeds": [
+        {
+          "id": "gbfs-reddy-buffalo",
+          "provider": "Reddy Bikeshare",
+          "url": "https://reddybikeshare.socialbicycles.com/opendata/gbfs.json",
+          "subfeeds": ["system_information", "station_information", "station_status"]
+        }
+      ],
+      "osm": [
+        {
+          "filename": "new-york-latest.osm.pbf",
+          "url": "https://download.geofabrik.de/north-america/us/new-york-latest.osm.pbf",
+          "bbox": [42.65, 43.20, -79.10, -78.45]
+        },
+        {
+          "filename": "ontario-latest.osm.pbf",
+          "url": "https://download.geofabrik.de/north-america/canada/ontario-latest.osm.pbf",
+          "bbox": [42.82, 43.22, -79.42, -79.02]
+        }
+      ]
+    },
+    {
+      "id": "CA-QC-QB",
+      "name": "Québec City",
+      "countryCode": "CA",
+      "timezone": "America/Toronto",
+      "currency": "CAD",
+      "bbox": [46.55, 47.15, -71.65, -70.85],
+      "center": [46.8139, -71.2080],
+      "defaultZoom": 12,
+      "presets": [
+        {
+          "label": "Old Québec → Université Laval",
+          "origin": "T. D'Youville",
+          "destination": "Université Laval"
+        },
+        {
+          "label": "Québec → Lévis Ferry",
+          "origin": "Québec",
+          "destination": "Lévis"
+        }
+      ],
+      "gtfsFeeds": [
+        { "id": "mdb-757", "url": "https://files.mobilitydatabase.org/mdb-757/latest.zip", "primary": true },
+        { "id": "mdb-763", "url": "https://files.mobilitydatabase.org/mdb-763/latest.zip", "primary": false },
+        { "id": "stq-ferry", "url": "https://gtfs.traversiers.com/api/gtfs.zip", "primary": false }
+      ],
+      "gbfsFeeds": [
+        {
+          "id": "gbfs-avelo-quebec",
+          "provider": "àVélo",
+          "url": "https://quebec.publicbikesystem.net/ube/gbfs/v1/",
+          "subfeeds": ["system_information", "station_information", "station_status"]
+        }
+      ],
+      "osm": {
+        "filename": "quebec-latest.osm.pbf",
+        "url": "https://download.geofabrik.de/north-america/canada/quebec-latest.osm.pbf",
+        "bbox": [46.60, 47.08, -71.55, -70.95]
+      }
+    },
+    {
+      "id": "CA-BC-YVR",
+      "name": "Metro Vancouver",
+      "countryCode": "CA",
+      "timezone": "America/Vancouver",
+      "currency": "CAD",
+      "bbox": [48.98, 49.50, -123.45, -122.25],
+      "center": [49.2827, -123.1207],
+      "defaultZoom": 11,
+      "presets": [
+        {
+          "label": "Waterfront → YVR Airport",
+          "origin": "Waterfront Station",
+          "destination": "YVR-Airport Station"
+        },
+        {
+          "label": "Waterfront → Lonsdale Quay",
+          "origin": "Waterfront Station",
+          "destination": "Lonsdale Quay Station"
+        }
+      ],
+      "gtfsFeeds": [
+        { "id": "mdb-696", "url": "https://files.mobilitydatabase.org/mdb-696/latest.zip", "primary": true },
+        { "id": "mdb-690", "url": "https://files.mobilitydatabase.org/mdb-690/latest.zip", "primary": false },
+        { "id": "mdb-2031", "url": "https://files.mobilitydatabase.org/mdb-2031/latest.zip", "primary": false }
+      ],
+      "gbfsFeeds": [
+        {
+          "id": "gbfs-mobi-vancouver",
+          "provider": "Mobi by Rogers",
+          "url": "https://gbfs.kappa.fifteen.eu/gbfs/2.3/mobi/en/gbfs.json",
+          "subfeeds": ["system_information", "station_information", "station_status"]
+        }
+      ],
+      "osm": {
+        "filename": "british-columbia-latest.osm.pbf",
+        "url": "https://download.geofabrik.de/north-america/canada/british-columbia-latest.osm.pbf",
+        "bbox": [49.00, 49.45, -123.35, -122.40]
+      }
+    }
+  ]
+}

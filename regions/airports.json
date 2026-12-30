@@ -1,0 +1,389 @@
+{
+  "version": 1,
+  "airports": [
+    {
+      "iata": "ZRH",
+      "icao": "LSZH",
+      "name": "Zürich Airport",
+      "city": "Zürich",
+      "countryCode": "CH",
+      "timezone": "Europe/Zurich",
+      "regionId": "CH",
+      "lat": 47.4504,
+      "lon": 8.5624,
+      "usPreclearance": false,
+      "fidsUrl": "https://www.flughafen-zuerich.ch/en/passengers/fly/flightinformation/departures",
+      "transitStationHints": ["Zürich Flughafen", "Zürich Flughafen, Bahnhof"],
+      "terminalWalkSec": 300,
+      "defaultBuffersMin": {
+        "depDomesticCarryOn": 60,
+        "depDomesticBag": 90,
+        "depIntlCarryOn": 110,
+        "depIntlBag": 140,
+        "depUsPreclearanceExtra": 0,
+        "arrDomesticCarryOn": 18,
+        "arrDomesticBag": 32,
+        "arrIntlCarryOn": 30,
+        "arrIntlBag": 48
+      },
+      "mctMin": {
+        "domToDom": 40,
+        "domToIntl": 45,
+        "intlToDom": 45,
+        "intlToIntl": 45
+      }
+    },
+    {
+      "iata": "GVA",
+      "icao": "LSGG",
+      "name": "Genève Aéroport",
+      "city": "Geneva",
+      "countryCode": "CH",
+      "timezone": "Europe/Zurich",
+      "regionId": "CH",
+      "lat": 46.2325,
+      "lon": 6.1120,
+      "usPreclearance": false,
+      "fidsUrl": "https://www.gva.ch/en/passengers",
+      "transitStationHints": ["Genève-Aéroport", "Genève-Aéroport, Terminal"],
+      "terminalWalkSec": 240,
+      "defaultBuffersMin": {
+        "depDomesticCarryOn": 60,
+        "depDomesticBag": 85,
+        "depIntlCarryOn": 105,
+        "depIntlBag": 135,
+        "depUsPreclearanceExtra": 0,
+        "arrDomesticCarryOn": 16,
+        "arrDomesticBag": 30,
+        "arrIntlCarryOn": 28,
+        "arrIntlBag": 45
+      },
+      "mctMin": {
+        "domToDom": 35,
+        "domToIntl": 45,
+        "intlToDom": 45,
+        "intlToIntl": 45
+      }
+    },
+    {
+      "iata": "BSL",
+      "icao": "LFSB",
+      "name": "EuroAirport Basel-Mulhouse",
+      "city": "Basel",
+      "countryCode": "CH",
+      "timezone": "Europe/Zurich",
+      "regionId": "CH",
+      "lat": 47.5993,
+      "lon": 7.5328,
+      "usPreclearance": false,
+      "fidsUrl": "https://www.euroairport.com/en",
+      "transitStationHints": ["Basel EuroAirport, Abflug", "Basel EuroAirport, Ankunft"],
+      "terminalWalkSec": 180,
+      "defaultBuffersMin": {
+        "depDomesticCarryOn": 60,
+        "depDomesticBag": 85,
+        "depIntlCarryOn": 100,
+        "depIntlBag": 130,
+        "depUsPreclearanceExtra": 0,
+        "arrDomesticCarryOn": 15,
+        "arrDomesticBag": 28,
+        "arrIntlCarryOn": 25,
+        "arrIntlBag": 42
+      },
+      "mctMin": {
+        "domToDom": 35,
+        "domToIntl": 45,
+        "intlToDom": 45,
+        "intlToIntl": 45
+      }
+    },
+    {
+      "iata": "YUL",
+      "icao": "CYUL",
+      "name": "Montréal-Trudeau International Airport",
+      "city": "Montréal",
+      "countryCode": "CA",
+      "timezone": "America/Toronto",
+      "regionId": "CA-QC",
+      "lat": 45.4564,
+      "lon": -73.7516,
+      "usPreclearance": true,
+      "fidsUrl": "https://www.admtl.com/en-CA/flights/departures",
+      "transitStationHints": ["YUL Aéroport Montréal-Trudeau"],
+      "terminalWalkSec": 240,
+      "defaultBuffersMin": {
+        "depDomesticCarryOn": 75,
+        "depDomesticBag": 100,
+        "depIntlCarryOn": 120,
+        "depIntlBag": 150,
+        "depUsPreclearanceExtra": 45,
+        "arrDomesticCarryOn": 18,
+        "arrDomesticBag": 35,
+        "arrIntlCarryOn": 35,
+        "arrIntlBag": 55
+      },
+      "mctMin": {
+        "domToDom": 40,
+        "domToIntl": 60,
+        "intlToDom": 75,
+        "intlToIntl": 60
+      }
+    },
+    {
+      "iata": "YQB",
+      "icao": "CYQB",
+      "name": "Québec City Jean Lesage International Airport",
+      "city": "Québec City",
+      "countryCode": "CA",
+      "timezone": "America/Toronto",
+      "regionId": "CA-QC-QB",
+      "lat": 46.7922,
+      "lon": -71.3831,
+      "usPreclearance": false,
+      "fidsUrl": "https://www.aeroportdequebec.com/en",
+      "transitStationHints": ["Aérogare"],
+      "terminalWalkSec": 180,
+      "defaultBuffersMin": {
+        "depDomesticCarryOn": 60,
+        "depDomesticBag": 85,
+        "depIntlCarryOn": 105,
+        "depIntlBag": 135,
+        "depUsPreclearanceExtra": 0,
+        "arrDomesticCarryOn": 15,
+        "arrDomesticBag": 28,
+        "arrIntlCarryOn": 28,
+        "arrIntlBag": 45
+      },
+      "mctMin": {
+        "domToDom": 35,
+        "domToIntl": 50,
+        "intlToDom": 60,
+        "intlToIntl": 50
+      }
+    },
+    {
+      "iata": "YYZ",
+      "icao": "CYYZ",
+      "name": "Toronto Pearson International Airport",
+      "city": "Toronto",
+      "countryCode": "CA",
+      "timezone": "America/Toronto",
+      "regionId": "CA-ON-GTA",
+      "lat": 43.6825,
+      "lon": -79.6131,
+      "usPreclearance": true,
+      "fidsUrl": "https://www.torontopearson.com/en/departures",
+      "transitStationHints": ["UP Express Pearson Airport", "Pearson Airport Terminal 1", "Pearson Airport Terminal 3 - Arrivals Level Columns C8-C12"],
+      "terminalWalkSec": 300,
+      "defaultBuffersMin": {
+        "depDomesticCarryOn": 80,
+        "depDomesticBag": 105,
+        "depIntlCarryOn": 125,
+        "depIntlBag": 155,
+        "depUsPreclearanceExtra": 45,
+        "arrDomesticCarryOn": 20,
+        "arrDomesticBag": 38,
+        "arrIntlCarryOn": 40,
+        "arrIntlBag": 60
+      },
+      "mctMin": {
+        "domToDom": 45,
+        "domToIntl": 65,
+        "intlToDom": 85,
+        "intlToIntl": 70
+      }
+    },
+    {
+      "iata": "YTZ",
+      "icao": "CYTZ",
+      "name": "Billy Bishop Toronto City Airport",
+      "city": "Toronto",
+      "countryCode": "CA",
+      "timezone": "America/Toronto",
+      "regionId": "CA-ON-GTA",
+      "lat": 43.6319,
+      "lon": -79.3962,
+      "usPreclearance": false,
+      "fidsUrl": "https://www.billybishopairport.com/flights/departures/",
+      "transitStationHints": ["Queens Quay West at Bathurst St East Side Billy Bishop Airport", "Bathurst St at Queens Quay West North Side Billy Bishop Airport"],
+      "terminalWalkSec": 420,
+      "defaultBuffersMin": {
+        "depDomesticCarryOn": 55,
+        "depDomesticBag": 75,
+        "depIntlCarryOn": 85,
+        "depIntlBag": 105,
+        "depUsPreclearanceExtra": 0,
+        "arrDomesticCarryOn": 15,
+        "arrDomesticBag": 25,
+        "arrIntlCarryOn": 28,
+        "arrIntlBag": 40
+      },
+      "mctMin": {
+        "domToDom": 30,
+        "domToIntl": 45,
+        "intlToDom": 50,
+        "intlToIntl": 45
+      }
+    },
+    {
+      "iata": "JFK",
+      "icao": "KJFK",
+      "name": "John F. Kennedy International Airport",
+      "city": "New York",
+      "countryCode": "US",
+      "timezone": "America/New_York",
+      "regionId": "US-NY-NYC",
+      "lat": 40.6469,
+      "lon": -73.7890,
+      "usPreclearance": false,
+      "fidsUrl": "https://www.jfkairport.com/flight-tracker",
+      "transitStationHints": ["JFK AIRPORT/TERMINAL 8", "Howard Beach-JFK Airport", "Sutphin Blvd-Archer Av-JFK Airport"],
+      "terminalWalkSec": 480,
+      "defaultBuffersMin": {
+        "depDomesticCarryOn": 85,
+        "depDomesticBag": 115,
+        "depIntlCarryOn": 135,
+        "depIntlBag": 165,
+        "depUsPreclearanceExtra": 0,
+        "arrDomesticCarryOn": 22,
+        "arrDomesticBag": 40,
+        "arrIntlCarryOn": 45,
+        "arrIntlBag": 70
+      },
+      "mctMin": {
+        "domToDom": 50,
+        "domToIntl": 75,
+        "intlToDom": 105,
+        "intlToIntl": 90
+      }
+    },
+    {
+      "iata": "LGA",
+      "icao": "KLGA",
+      "name": "LaGuardia Airport",
+      "city": "New York",
+      "countryCode": "US",
+      "timezone": "America/New_York",
+      "regionId": "US-NY-NYC",
+      "lat": 40.7730,
+      "lon": -73.8727,
+      "usPreclearance": false,
+      "fidsUrl": "https://www.laguardiaairport.com/flight-tracker",
+      "transitStationHints": ["LAGUARDIA AIRPORT/TERMINAL B", "LAGUARDIA AIRPORT/TERMINAL C"],
+      "terminalWalkSec": 240,
+      "defaultBuffersMin": {
+        "depDomesticCarryOn": 75,
+        "depDomesticBag": 100,
+        "depIntlCarryOn": 110,
+        "depIntlBag": 135,
+        "depUsPreclearanceExtra": 0,
+        "arrDomesticCarryOn": 18,
+        "arrDomesticBag": 35,
+        "arrIntlCarryOn": 30,
+        "arrIntlBag": 45
+      },
+      "mctMin": {
+        "domToDom": 45,
+        "domToIntl": 60,
+        "intlToDom": 60,
+        "intlToIntl": 60
+      }
+    },
+    {
+      "iata": "EWR",
+      "icao": "KEWR",
+      "name": "Newark Liberty International Airport",
+      "city": "Newark / New York",
+      "countryCode": "US",
+      "timezone": "America/New_York",
+      "regionId": "US-NY-NYC",
+      "lat": 40.6895,
+      "lon": -74.1745,
+      "usPreclearance": false,
+      "fidsUrl": "https://www.newarkairport.com/flight-tracker",
+      "transitStationHints": ["NEWARK AIRPORT RAILROAD STATION"],
+      "terminalWalkSec": 600,
+      "defaultBuffersMin": {
+        "depDomesticCarryOn": 85,
+        "depDomesticBag": 110,
+        "depIntlCarryOn": 130,
+        "depIntlBag": 160,
+        "depUsPreclearanceExtra": 0,
+        "arrDomesticCarryOn": 22,
+        "arrDomesticBag": 40,
+        "arrIntlCarryOn": 45,
+        "arrIntlBag": 65
+      },
+      "mctMin": {
+        "domToDom": 50,
+        "domToIntl": 75,
+        "intlToDom": 95,
+        "intlToIntl": 85
+      }
+    },
+    {
+      "iata": "BUF",
+      "icao": "KBUF",
+      "name": "Buffalo Niagara International Airport",
+      "city": "Buffalo",
+      "countryCode": "US",
+      "timezone": "America/New_York",
+      "regionId": "US-NY-BUF",
+      "lat": 42.9341,
+      "lon": -78.7301,
+      "usPreclearance": false,
+      "fidsUrl": "https://www.buffaloairport.com/flight-info/flight-status",
+      "transitStationHints": ["BNIA Driveway & BNIA Terminal"],
+      "terminalWalkSec": 180,
+      "defaultBuffersMin": {
+        "depDomesticCarryOn": 60,
+        "depDomesticBag": 85,
+        "depIntlCarryOn": 95,
+        "depIntlBag": 120,
+        "depUsPreclearanceExtra": 0,
+        "arrDomesticCarryOn": 15,
+        "arrDomesticBag": 28,
+        "arrIntlCarryOn": 25,
+        "arrIntlBag": 40
+      },
+      "mctMin": {
+        "domToDom": 35,
+        "domToIntl": 50,
+        "intlToDom": 55,
+        "intlToIntl": 50
+      }
+    },
+    {
+      "iata": "YVR",
+      "icao": "CYVR",
+      "name": "Vancouver International Airport",
+      "city": "Vancouver",
+      "countryCode": "CA",
+      "timezone": "America/Vancouver",
+      "regionId": "CA-BC-YVR",
+      "lat": 49.1942,
+      "lon": -123.1783,
+      "usPreclearance": true,
+      "fidsUrl": "https://www.yvr.ca/en/passengers/flights/departing-flights",
+      "transitStationHints": ["YVR-Airport Station"],
+      "terminalWalkSec": 240,
+      "defaultBuffersMin": {
+        "depDomesticCarryOn": 75,
+        "depDomesticBag": 100,
+        "depIntlCarryOn": 120,
+        "depIntlBag": 150,
+        "depUsPreclearanceExtra": 45,
+        "arrDomesticCarryOn": 18,
+        "arrDomesticBag": 35,
+        "arrIntlCarryOn": 35,
+        "arrIntlBag": 55
+      },
+      "mctMin": {
+        "domToDom": 40,
+        "domToIntl": 60,
+        "intlToDom": 75,
+        "intlToIntl": 60
+      }
+    }
+  ]
+}

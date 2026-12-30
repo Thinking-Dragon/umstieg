@@ -1,0 +1,1144 @@
+{
+  "version": 1,
+  "systems": [
+    {
+      "id": "artm-montreal",
+      "regionId": "CA-QC",
+      "authority": "ARTM",
+      "currency": "CAD",
+      "reducedLabel": "Reduced (6–17 / 65+)",
+      "bbox": [44.85, 46.10, -74.75, -72.80],
+      "bikeShare": {
+        "authority": "BIXI Montréal",
+        "productName": "BIXI One-Way Pass",
+        "regularFare": 1.35,
+        "validityMinutes": 45,
+        "validityLabel": "Unlock + per-minute usage (BIXI)",
+        "step": "Unlock a BIXI bike via the BIXI app or dock kiosk ($1.35 unlock + per-minute rate).",
+        "compositeStep": "BIXI bike-share leg is billed separately in the BIXI app or dock kiosk.",
+        "link": {
+          "label": "BIXI Pricing",
+          "url": "https://bixi.com/en/pricing/",
+          "kind": "bike"
+        }
+      },
+      "defaultZone": {
+        "id": "D",
+        "label": "Zone D",
+        "group": "ARTM",
+        "tone": "purple",
+        "order": 3
+      },
+      "zones": [
+        {
+          "id": "B",
+          "label": "Zone B",
+          "group": "ARTM",
+          "tone": "teal",
+          "order": 1,
+          "nameKeywords": ["montmorency", "de la concorde", "station cartier", "longueuil", "brossard", "du quartier", "panama", "boucherville", "saint-lambert", "promenades saint-bruno"]
+        },
+        {
+          "id": "D",
+          "label": "Zone D",
+          "group": "ARTM",
+          "tone": "purple",
+          "order": 3,
+          "nameKeywords": ["saint-jérôme", "saint-jerome", "saint-jean-sur-richelieu", "saint-hyacinthe", "sorel", "joliette", "valleyfield"]
+        },
+        {
+          "id": "A",
+          "label": "Zone A",
+          "group": "ARTM",
+          "tone": "blue",
+          "order": 0,
+          "polygon": [
+            [45.4050, -73.9750], [45.4550, -73.9500], [45.4950, -73.8800],
+            [45.5150, -73.8200], [45.5250, -73.7600], [45.5450, -73.7050],
+            [45.5600, -73.6620], [45.5880, -73.6350], [45.6220, -73.6000],
+            [45.6600, -73.5450], [45.7060, -73.4750], [45.6750, -73.4700],
+            [45.6200, -73.4950], [45.5650, -73.5150], [45.5150, -73.5320],
+            [45.4850, -73.5320], [45.4580, -73.5340], [45.4300, -73.5620],
+            [45.4150, -73.6050], [45.4240, -73.6650], [45.4280, -73.7350],
+            [45.4180, -73.8200], [45.4000, -73.9250]
+          ]
+        },
+        {
+          "id": "B",
+          "label": "Zone B",
+          "group": "ARTM",
+          "tone": "teal",
+          "order": 1,
+          "polygon": [
+            [45.5150, -73.8900], [45.5550, -73.8900], [45.6100, -73.8350],
+            [45.6700, -73.7200], [45.7020, -73.5800], [45.6650, -73.5450],
+            [45.6220, -73.6000], [45.5880, -73.6350], [45.5600, -73.6620],
+            [45.5450, -73.7050], [45.5250, -73.7600], [45.5150, -73.8200]
+          ]
+        },
+        {
+          "id": "B",
+          "label": "Zone B",
+          "group": "ARTM",
+          "tone": "teal",
+          "order": 1,
+          "polygon": [
+            [45.4120, -73.4750], [45.4680, -73.5250], [45.5150, -73.5320],
+            [45.5650, -73.5150], [45.6250, -73.4750], [45.6200, -73.4000],
+            [45.5550, -73.3700], [45.4950, -73.3700], [45.4300, -73.4050],
+            [45.4050, -73.4450]
+          ]
+        },
+        {
+          "id": "B",
+          "label": "Zone B",
+          "group": "ARTM",
+          "tone": "teal",
+          "order": 1,
+          "operatorKeywords": ["laval", "longueuil"]
+        },
+        {
+          "id": "D",
+          "label": "Zone D",
+          "group": "ARTM",
+          "tone": "purple",
+          "order": 3,
+          "operatorKeywords": ["saint-jean"]
+        },
+        {
+          "id": "C",
+          "label": "Zone C",
+          "group": "ARTM",
+          "tone": "amber",
+          "order": 2,
+          "polygon": [
+            [45.3200, -74.1600], [45.4800, -74.1800], [45.6300, -74.0800],
+            [45.7600, -73.9200], [45.8000, -73.6600], [45.7900, -73.3600],
+            [45.6800, -73.2400], [45.5200, -73.2100], [45.3700, -73.2600],
+            [45.2900, -73.4700], [45.2900, -73.8400]
+          ]
+        }
+      ],
+      "specialRules": [
+        {
+          "matchLineNames": ["747"],
+          "productName": "24 hrs, All Modes A (747 YUL)",
+          "regularFare": 11.25,
+          "reducedFare": null,
+          "validity": { "kind": "hours", "value": 24 },
+          "validityLabel": "Valid 24 consecutive hours (includes 747 YUL & Zone A)",
+          "zones": [{ "id": "A", "label": "Zone A", "tone": "blue" }],
+          "zonesSummary": "Zone A (YUL Airport Express)",
+          "paymentSteps": [
+            "Buy the $11.25 24-hour All Modes A pass at YUL airport kiosks, Metro vending machines, or in the Chrono app (virtual ticket or OPUS NFC reload).",
+            "Cash ($11.25 in exact coins only, no bills) is also accepted on board the 747 bus."
+          ]
+        }
+      ],
+      "groupTables": {
+        "ARTM": {
+          "authority": "ARTM",
+          "busOnlyMaxOrder": 2,
+          "busOnlyProduct": {
+            "productName": "1-trip, Bus (Zones A–C)",
+            "regularFare": 3.75,
+            "reducedFare": 2.75,
+            "validity": { "kind": "minutes", "value": 120 },
+            "validityLabel": "Valid 120 min on buses across Zones A–C"
+          },
+          "busOnlyOuterProduct": {
+            "productName": "1-trip, Bus Out-of-Territory",
+            "regularFare": 3.75,
+            "reducedFare": 2.75,
+            "validity": { "kind": "minutes", "value": 120 },
+            "validityLabel": "Valid 120 min on regional bus network"
+          },
+          "combinations": [
+            {
+              "maxOrder": 0,
+              "productName": "1-trip, All Modes A",
+              "regularFare": 3.75,
+              "reducedFare": 2.75,
+              "validity": { "kind": "minutes", "value": 120 },
+              "validityLabel": "Valid 120 min from first validation",
+              "zones": [{ "id": "A", "label": "Zone A", "tone": "blue" }],
+              "zonesSummary": "Zone A"
+            },
+            {
+              "maxOrder": 1,
+              "productName": "1-trip, All Modes AB",
+              "regularFare": 5.00,
+              "reducedFare": 3.50,
+              "validity": { "kind": "minutes", "value": 120 },
+              "validityLabel": "Valid 120 min from first validation",
+              "zones": [
+                { "id": "A", "label": "Zone A", "tone": "blue" },
+                { "id": "B", "label": "Zone B", "tone": "teal" }
+              ],
+              "zonesSummary": "Zones A + B"
+            },
+            {
+              "maxOrder": 2,
+              "productName": "1-trip, All Modes ABC",
+              "regularFare": 7.00,
+              "reducedFare": 4.75,
+              "validity": { "kind": "minutes", "value": 120 },
+              "validityLabel": "Valid 120 min from first validation",
+              "zones": [
+                { "id": "A", "label": "Zone A", "tone": "blue" },
+                { "id": "B", "label": "Zone B", "tone": "teal" },
+                { "id": "C", "label": "Zone C", "tone": "amber" }
+              ],
+              "zonesSummary": "Zones A + B + C"
+            },
+            {
+              "maxOrder": 3,
+              "productName": "1-trip, All Modes ABCD",
+              "regularFare": 9.50,
+              "reducedFare": 6.75,
+              "validity": { "kind": "minutes", "value": 120 },
+              "validityLabel": "Valid 120 min from first validation",
+              "zones": [
+                { "id": "A", "label": "Zone A", "tone": "blue" },
+                { "id": "B", "label": "Zone B", "tone": "teal" },
+                { "id": "C", "label": "Zone C", "tone": "amber" },
+                { "id": "D", "label": "Zone D", "tone": "purple" }
+              ],
+              "zonesSummary": "Zones A + B + C + D"
+            }
+          ]
+        }
+      },
+      "conditionalSteps": [
+        {
+          "whenModesAny": ["suburban_rail", "regional_rail", "tram", "intercity_rail", "high_speed_rail"],
+          "steps": [
+            "Load this fare onto an OPUS card (Chrono app NFC or vending machine), buy an Occasional smart card at any station, or use Chrono virtual fares (Android) before boarding.",
+            "Tap your card or phone at fare gates (Metro/REM) or platform validators (exo rail) — cash is not accepted at Metro or REM gates."
+          ]
+        },
+        {
+          "whenModesOnly": ["bus"],
+          "steps": [
+            "Tap an OPUS card (reloadable in Chrono), Occasional smart card, or Chrono virtual fare (Android) when boarding, or pay exact change ($3.75) in coins on board."
+          ]
+        },
+        {
+          "whenOperatorsAny": ["via"],
+          "markEstimate": true,
+          "steps": [
+            "VIA Rail intercity segments require a separate reservation purchased directly from VIA Rail."
+          ]
+        }
+      ],
+      "links": [
+        {
+          "label": "Chrono App (OPUS & Fares)",
+          "url": "https://chronoapp.quebec/en",
+          "kind": "app"
+        },
+        {
+          "label": "ARTM Fare Schedule",
+          "url": "https://www.artm.quebec/en/fare-schedule/",
+          "kind": "tariff"
+        },
+        {
+          "label": "Points of Sale",
+          "url": "https://www.artm.quebec/en/points-of-sale/",
+          "kind": "map"
+        }
+      ]
+    },
+    {
+      "id": "ch-swiss-tariffs",
+      "regionId": "CH",
+      "authority": "SBB / Direct Traffic",
+      "currency": "CHF",
+      "reducedLabel": "Half-Fare (Halbtax)",
+      "bbox": [45.75, 47.88, 5.85, 10.60],
+      "bikeShare": {
+        "authority": "PubliBike",
+        "productName": "PubliBike Ride",
+        "regularFare": 3.50,
+        "validityMinutes": 30,
+        "validityLabel": "Pay-as-you-go (PubliBike)",
+        "step": "Unlock a PubliBike using the PubliBike app or your SwissPass card.",
+        "compositeStep": "PubliBike leg is billed separately in the PubliBike app or via SwissPass.",
+        "link": {
+          "label": "PubliBike Pricing",
+          "url": "https://publibike.ch/en/subscriptions",
+          "kind": "bike"
+        }
+      },
+      "zones": [
+        { "id": "ZVV-121", "label": "ZVV 121", "group": "ZVV", "tone": "red", "order": 1, "bbox": [47.16, 47.69, 8.35, 8.98], "nameKeywords": ["flughafen", "kloten", "opfikon", "wallisellen"] },
+        { "id": "ZVV-120", "label": "ZVV 120", "group": "ZVV", "tone": "red", "order": 2, "bbox": [47.16, 47.69, 8.35, 8.98], "nameKeywords": ["winterthur"] },
+        { "id": "ZVV-110", "label": "ZVV 110", "group": "ZVV", "tone": "red", "order": 0, "bbox": [47.16, 47.69, 8.35, 8.98], "centerRadiusKm": [47.3779, 8.5402, 6.2], "nameKeywords": ["zürich", "zurich"] },
+        { "id": "ZVV-113", "label": "ZVV 113", "group": "ZVV", "tone": "red", "order": 3, "bbox": [47.46, 47.69, 8.35, 8.65] },
+        { "id": "ZVV-150", "label": "ZVV 150", "group": "ZVV", "tone": "red", "order": 4, "bbox": [47.16, 47.32, 8.35, 8.62] },
+        { "id": "ZVV-131", "label": "ZVV 131", "group": "ZVV", "tone": "red", "order": 5, "bbox": [47.16, 47.42, 8.66, 8.98] },
+        { "id": "ZVV-154", "label": "ZVV 154", "group": "ZVV", "tone": "red", "order": 6, "bbox": [47.16, 47.69, 8.35, 8.46] },
+        { "id": "ZVV-111", "label": "ZVV 111", "group": "ZVV", "tone": "red", "order": 7, "bbox": [47.16, 47.69, 8.35, 8.98] },
+
+        { "id": "UNIRESO-10", "label": "Unireso 10", "group": "Unireso", "tone": "red", "order": 0, "bbox": [46.12, 46.37, 5.95, 6.31] },
+
+        { "id": "LIBERO-100", "label": "Libero 100", "group": "Libero", "tone": "red", "order": 0, "bbox": [46.70, 47.28, 7.12, 7.85], "centerRadiusKm": [46.9488, 7.4391, 5.5], "nameKeywords": ["bern"] },
+        { "id": "LIBERO-101", "label": "Libero 101", "group": "Libero", "tone": "red", "order": 1, "bbox": [46.70, 47.28, 7.12, 7.85], "centerRadiusKm": [46.9488, 7.4391, 11.0] },
+        { "id": "LIBERO-300", "label": "Libero 300", "group": "Libero", "tone": "red", "order": 2, "bbox": [47.08, 47.28, 7.12, 7.36] },
+        { "id": "LIBERO-700", "label": "Libero 700", "group": "Libero", "tone": "red", "order": 3, "bbox": [46.70, 46.82, 7.12, 7.85] },
+        { "id": "LIBERO-200", "label": "Libero 200", "group": "Libero", "tone": "red", "order": 4, "bbox": [46.70, 47.28, 7.12, 7.85] },
+
+        { "id": "TNW-10", "label": "TNW 10", "group": "TNW", "tone": "red", "order": 0, "bbox": [47.40, 47.61, 7.45, 7.92], "centerRadiusKm": [47.5474, 7.5896, 6.5], "nameKeywords": ["basel"] },
+        { "id": "TNW-11", "label": "TNW 11", "group": "TNW", "tone": "red", "order": 1, "bbox": [47.40, 47.61, 7.45, 7.92] },
+
+        { "id": "MOBILIS-11", "label": "Mobilis 11", "group": "Mobilis", "tone": "red", "order": 0, "bbox": [46.38, 46.85, 6.18, 7.05], "centerRadiusKm": [46.5168, 6.6291, 6.0], "nameKeywords": ["lausanne"] },
+        { "id": "MOBILIS-70", "label": "Mobilis 70", "group": "Mobilis", "tone": "red", "order": 1, "bbox": [46.38, 46.85, 6.78, 7.05] },
+        { "id": "MOBILIS-20", "label": "Mobilis 20", "group": "Mobilis", "tone": "red", "order": 2, "bbox": [46.38, 46.85, 6.18, 6.38] },
+        { "id": "MOBILIS-12", "label": "Mobilis 12", "group": "Mobilis", "tone": "red", "order": 3, "bbox": [46.38, 46.85, 6.18, 7.05] },
+
+        { "id": "PASSEPARTOUT-10", "label": "Passepartout 10", "group": "Passepartout", "tone": "red", "order": 0, "bbox": [46.82, 47.25, 7.95, 8.52], "centerRadiusKm": [47.0502, 8.3102, 6.5], "nameKeywords": ["luzern"] },
+        { "id": "PASSEPARTOUT-20", "label": "Passepartout 20", "group": "Passepartout", "tone": "red", "order": 1, "bbox": [46.82, 47.25, 7.95, 8.52] },
+
+        { "id": "ARCOBALENO-10", "label": "Arcobaleno 10", "group": "Arcobaleno", "tone": "red", "order": 0, "bbox": [45.82, 46.10, 8.60, 9.15] },
+        { "id": "ARCOBALENO-30", "label": "Arcobaleno 30", "group": "Arcobaleno", "tone": "red", "order": 1, "bbox": [46.10, 46.55, 8.60, 8.90] },
+        { "id": "ARCOBALENO-20", "label": "Arcobaleno 20", "group": "Arcobaleno", "tone": "red", "order": 2, "bbox": [46.10, 46.55, 8.90, 9.15] },
+
+        { "id": "OSTWIND-210", "label": "Ostwind 210", "group": "Ostwind", "tone": "red", "order": 0, "bbox": [47.10, 47.75, 8.95, 9.65], "centerRadiusKm": [47.4232, 9.3698, 6.5], "nameKeywords": ["st. gallen"] },
+        { "id": "OSTWIND-211", "label": "Ostwind 211", "group": "Ostwind", "tone": "red", "order": 1, "bbox": [47.10, 47.75, 8.95, 9.65] }
+      ],
+      "groupTables": {
+        "ZVV": {
+          "authority": "ZVV",
+          "doubleWeightZones": ["ZVV-110", "ZVV-120"],
+          "link": { "label": "ZVV Tickets", "url": "https://www.zvv.ch/en/travelcards-and-tickets/tickets.html", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 2, "productName": "Single Ticket (1–2 zones, 2nd cl.)", "regularFare": 4.80, "reducedFare": 3.40, "validityMinutes": 60 },
+            { "maxZones": 3, "productName": "Single Ticket (3 zones, 2nd cl.)", "regularFare": 7.40, "reducedFare": 3.70, "validityMinutes": 60 },
+            { "maxZones": 4, "productName": "Single Ticket (4 zones, 2nd cl.)", "regularFare": 9.60, "reducedFare": 4.80, "validityMinutes": 120 },
+            { "maxZones": 99, "productName": "Single Ticket (5+ zones, 2nd cl.)", "regularFare": 11.60, "reducedFare": 5.80, "validityMinutes": 120 }
+          ]
+        },
+        "Unireso": {
+          "authority": "Unireso",
+          "link": { "label": "tpg Fares", "url": "https://www.tpg.ch/en/ticket-fares", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 99, "productName": "Tout Genève Ticket (Zone 10)", "regularFare": 3.00, "reducedFare": 2.00, "validityMinutes": 60 }
+          ]
+        },
+        "Libero": {
+          "authority": "Libero",
+          "link": { "label": "Libero Tickets", "url": "https://www.mylibero.ch/", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 2, "productName": "Single Ticket (1–2 zones, 2nd cl.)", "regularFare": 4.80, "reducedFare": 3.00, "validityMinutes": 60 },
+            { "maxZones": 3, "productName": "Single Ticket (3 zones, 2nd cl.)", "regularFare": 6.80, "reducedFare": 3.40, "validityMinutes": 60 },
+            { "maxZones": 99, "productName": "Single Ticket (4+ zones, 2nd cl.)", "regularFare": 9.20, "reducedFare": 4.60, "validityMinutes": 90 }
+          ]
+        },
+        "TNW": {
+          "authority": "TNW",
+          "link": { "label": "TNW Tickets", "url": "https://www.tnw.ch/en/tickets-und-preise-uebersicht", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 1, "productName": "Single Ticket (1 zone, 2nd cl.)", "regularFare": 4.00, "reducedFare": 3.00, "validityMinutes": 60 },
+            { "maxZones": 2, "productName": "Single Ticket (2 zones, 2nd cl.)", "regularFare": 5.20, "reducedFare": 3.40, "validityMinutes": 60 },
+            { "maxZones": 99, "productName": "Single Ticket (3+ zones, 2nd cl.)", "regularFare": 7.60, "reducedFare": 3.80, "validityMinutes": 120 }
+          ]
+        },
+        "Mobilis": {
+          "authority": "Mobilis",
+          "link": { "label": "Mobilis Fares", "url": "https://www.mobilis-vaud.ch/", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 2, "productName": "Single Ticket (1–2 zones, 2nd cl.)", "regularFare": 3.90, "reducedFare": 3.00, "validityMinutes": 60 },
+            { "maxZones": 3, "productName": "Single Ticket (3 zones, 2nd cl.)", "regularFare": 5.80, "reducedFare": 3.20, "validityMinutes": 90 },
+            { "maxZones": 99, "productName": "Single Ticket (4+ zones, 2nd cl.)", "regularFare": 8.40, "reducedFare": 4.20, "validityMinutes": 120 }
+          ]
+        },
+        "Passepartout": {
+          "authority": "Passepartout",
+          "link": { "label": "Passepartout", "url": "https://www.passepartout.ch/", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 1, "productName": "Single Ticket (1 zone, 2nd cl.)", "regularFare": 4.40, "reducedFare": 3.00, "validityMinutes": 60 },
+            { "maxZones": 99, "productName": "Single Ticket (2+ zones, 2nd cl.)", "regularFare": 6.60, "reducedFare": 3.30, "validityMinutes": 90 }
+          ]
+        },
+        "Arcobaleno": {
+          "authority": "Arcobaleno",
+          "link": { "label": "Arcobaleno", "url": "https://www.arcobaleno.ch/", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 1, "productName": "Single Ticket (1 zone, 2nd cl.)", "regularFare": 2.60, "reducedFare": 2.40, "validityMinutes": 60 },
+            { "maxZones": 2, "productName": "Single Ticket (2 zones, 2nd cl.)", "regularFare": 4.60, "reducedFare": 3.00, "validityMinutes": 90 },
+            { "maxZones": 99, "productName": "Single Ticket (3+ zones, 2nd cl.)", "regularFare": 7.00, "reducedFare": 3.50, "validityMinutes": 120 }
+          ]
+        },
+        "Ostwind": {
+          "authority": "Ostwind",
+          "link": { "label": "Ostwind", "url": "https://www.ostwind.ch/", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 1, "productName": "Single Ticket (1 zone, 2nd cl.)", "regularFare": 3.60, "reducedFare": 2.80, "validityMinutes": 60 },
+            { "maxZones": 99, "productName": "Single Ticket (2+ zones, 2nd cl.)", "regularFare": 5.80, "reducedFare": 3.00, "validityMinutes": 90 }
+          ]
+        }
+      },
+      "distanceFallback": {
+        "authority": "SBB / Direct Traffic",
+        "productName": "Point-to-Point Ticket (2nd cl.)",
+        "baseFare": 3.0,
+        "perKm": 0.315,
+        "minFare": 3.2,
+        "maxFare": 118.0,
+        "roundStep": 0.2,
+        "reducedMultiplier": 0.5,
+        "validity": { "kind": "until_next_day_hour", "hour": 5 },
+        "validityLabel": "Valid all travel day until 05:00 next morning",
+        "zonesPrefix": "Direct Traffic",
+        "zonesSummary": "National Direct Traffic (inter-regional)",
+        "extraSteps": [
+          "Tip: Book a Supersaver Ticket on SBB.ch or SBB Mobile in advance for up to 70% off a fixed departure."
+        ]
+      },
+      "defaultSteps": [
+        "Buy before boarding in SBB Mobile (or swipe EasyRide for automatic best fare), FAIRTIQ, or at any station ticket machine (card, TWINT, Apple/Google Pay).",
+        "Covered by GA Travelcard & Swiss Travel Pass; Half-Fare (Halbtax) holders pay the reduced price."
+      ],
+      "links": [
+        {
+          "label": "Buy on SBB.ch",
+          "url": "https://www.sbb.ch/en/tickets-offers/buy.html",
+          "kind": "app"
+        },
+        {
+          "label": "FAIRTIQ App",
+          "url": "https://fairtiq.com/en/",
+          "kind": "app"
+        }
+      ]
+    },
+    {
+      "id": "presto-gta",
+      "regionId": "CA-ON-GTA",
+      "authority": "PRESTO / One Fare",
+      "currency": "CAD",
+      "reducedLabel": "Youth / Senior (PRESTO)",
+      "bbox": [43.22, 44.50, -80.25, -78.55],
+      "bikeShare": {
+        "authority": "Bike Share Toronto",
+        "productName": "Bike Share Toronto Ride",
+        "regularFare": 1.00,
+        "validityMinutes": 30,
+        "validityLabel": "$1.00 unlock + per-minute usage (Bike Share Toronto)",
+        "step": "Unlock a bike with the Bike Share Toronto app or at any dock kiosk ($1.00 unlock + $0.12/min classic or $0.20/min e-bike).",
+        "compositeStep": "Bike Share Toronto leg is billed separately in the Bike Share Toronto app or at dock kiosks.",
+        "link": {
+          "label": "Bike Share Toronto",
+          "url": "https://bikesharetoronto.com/pricing/",
+          "kind": "bike"
+        }
+      },
+      "defaultZone": {
+        "id": "TTC",
+        "label": "TTC (Toronto)",
+        "group": "TTC",
+        "tone": "red",
+        "order": 0
+      },
+      "zones": [
+        {
+          "id": "GO",
+          "label": "GO Transit",
+          "group": "GO",
+          "tone": "teal",
+          "order": 2,
+          "operatorKeywords": ["go transit", "metrolinx"]
+        },
+        {
+          "id": "TTC",
+          "label": "TTC (Toronto)",
+          "group": "TTC",
+          "tone": "red",
+          "order": 0,
+          "operatorKeywords": ["ttc", "toronto transit"]
+        },
+        {
+          "id": "MIWAY",
+          "label": "MiWay",
+          "group": "GTA-LOCAL",
+          "tone": "amber",
+          "order": 1,
+          "operatorKeywords": ["miway", "mississauga"]
+        },
+        {
+          "id": "YRT",
+          "label": "YRT / Viva",
+          "group": "GTA-LOCAL",
+          "tone": "blue",
+          "order": 1,
+          "operatorKeywords": ["york region", "yrt"]
+        },
+        {
+          "id": "BRAMPTON",
+          "label": "Brampton Transit",
+          "group": "GTA-LOCAL",
+          "tone": "purple",
+          "order": 1,
+          "operatorKeywords": ["brampton"]
+        },
+        {
+          "id": "DRT",
+          "label": "Durham Region",
+          "group": "GTA-LOCAL",
+          "tone": "teal",
+          "order": 1,
+          "operatorKeywords": ["durham"]
+        },
+        {
+          "id": "GTA-WEST",
+          "label": "GTA West / HSR",
+          "group": "GTA-LOCAL",
+          "tone": "teal",
+          "order": 1,
+          "operatorKeywords": ["oakville", "burlington", "milton", "hamilton", "hsr"]
+        }
+      ],
+      "specialRules": [
+        {
+          "matchLineNames": ["UP", "UP Express"],
+          "productName": "UP Express Single Fare (PRESTO)",
+          "regularFare": 9.25,
+          "reducedFare": 6.20,
+          "validity": { "kind": "minutes", "value": 90 },
+          "validityLabel": "Valid for one-way Union–Pearson Express trip",
+          "zones": [{ "id": "UP", "label": "UP Express", "tone": "amber" }],
+          "zonesSummary": "Union Pearson Express (Pearson Airport)",
+          "paymentSteps": [
+            "Tap a PRESTO card, PRESTO in Apple/Google Wallet, or contactless credit/debit card at station platforms before boarding and when exiting ($9.25 PRESTO / $12.35 standard adult Union–Pearson).",
+            "Tickets can also be purchased online or at UP Express vending machines at Union, Bloor, Weston, and Pearson Terminal 1."
+          ]
+        }
+      ],
+      "groupTables": {
+        "TTC": {
+          "authority": "TTC / PRESTO",
+          "link": { "label": "TTC Fares", "url": "https://www.ttc.ca/Fares-and-passes", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 99, "productName": "Single Ride (PRESTO / Contactless)", "regularFare": 3.30, "reducedFare": 2.35, "validityMinutes": 120 }
+          ]
+        },
+        "GTA-LOCAL": {
+          "authority": "PRESTO / One Fare",
+          "link": { "label": "Ontario One Fare", "url": "https://www.ttc.ca/Fares-and-passes/Regional-travel-and-One-Fare", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 99, "productName": "GTA Local Single Ride (PRESTO)", "regularFare": 3.40, "reducedFare": 2.40, "validityMinutes": 120 }
+          ]
+        },
+        "GO": {
+          "authority": "GO Transit / PRESTO",
+          "link": { "label": "GO Transit Fares", "url": "https://www.gotransit.com/en/ways-to-pay/fare-information", "kind": "tariff" }
+        }
+      },
+      "distanceFallback": {
+        "authority": "GO Transit / One Fare",
+        "productName": "Regional / GO Distance Fare (PRESTO)",
+        "baseFare": 3.70,
+        "perKm": 0.17,
+        "minFare": 3.70,
+        "maxFare": 18.00,
+        "roundStep": 0.05,
+        "reducedMultiplier": 0.6,
+        "validity": { "kind": "minutes", "value": 180 },
+        "validityLabel": "Valid 180 min (includes Ontario One Fare local transfer)",
+        "zonesPrefix": "One Fare",
+        "zonesSummary": "GO Transit + Ontario One Fare local transfer",
+        "extraSteps": [
+          "Tap ON before boarding GO Transit and tap OFF when exiting (unless a default trip is set on your PRESTO card).",
+          "Under Ontario's One Fare Program, your connecting TTC, MiWay, YRT, Brampton, or Durham Transit transfer is free when using the same PRESTO or contactless card."
+        ]
+      },
+      "defaultSteps": [
+        "Tap a PRESTO card, PRESTO in Apple/Google Wallet, or contactless credit/debit card at fare gates and onboard readers.",
+        "Ontario's One Fare gives free 2-hour transfers across TTC, MiWay, YRT, Brampton Transit, and Durham Region Transit."
+      ],
+      "links": [
+        {
+          "label": "PRESTO Card & Wallet",
+          "url": "https://www.prestocard.ca/en",
+          "kind": "app"
+        },
+        {
+          "label": "Ontario One Fare",
+          "url": "https://www.ttc.ca/Fares-and-passes/Regional-travel-and-One-Fare",
+          "kind": "tariff"
+        },
+        {
+          "label": "GO Transit Fares",
+          "url": "https://www.gotransit.com/en/ways-to-pay/fare-information",
+          "kind": "tariff"
+        },
+        {
+          "label": "UP Express Fares",
+          "url": "https://www.upexpress.com/en/ways-to-pay/up-express-fares",
+          "kind": "tariff"
+        }
+      ]
+    },
+    {
+      "id": "mta-nyc",
+      "regionId": "US-NY-NYC",
+      "authority": "MTA / OMNY",
+      "currency": "USD",
+      "reducedLabel": "Reduced-Fare (65+ / Disability)",
+      "bbox": [40.45, 41.45, -74.55, -73.00],
+      "bikeShare": {
+        "authority": "Citi Bike",
+        "productName": "Citi Bike Single Ride",
+        "regularFare": 4.99,
+        "validityMinutes": 30,
+        "validityLabel": "Up to 30 min classic ride (Citi Bike)",
+        "step": "Unlock a Citi Bike in the Citi Bike or Lyft app ($4.99 single classic ride up to 30 min; e-bikes billed per minute).",
+        "compositeStep": "Citi Bike leg is billed separately in the Citi Bike or Lyft app.",
+        "link": {
+          "label": "Citi Bike Pricing",
+          "url": "https://citibikenyc.com/pricing",
+          "kind": "bike"
+        }
+      },
+      "defaultZone": {
+        "id": "MTA-OMNY",
+        "label": "NYC Subway & Bus",
+        "group": "MTA-OMNY",
+        "tone": "blue",
+        "order": 0
+      },
+      "zones": [
+        {
+          "id": "LIRR",
+          "label": "LIRR",
+          "group": "COMMUTER-RAIL",
+          "tone": "blue",
+          "order": 2,
+          "operatorKeywords": ["long island rail", "lirr"]
+        },
+        {
+          "id": "MNR",
+          "label": "Metro-North",
+          "group": "COMMUTER-RAIL",
+          "tone": "blue",
+          "order": 2,
+          "operatorKeywords": ["metro-north"]
+        },
+        {
+          "id": "NJT",
+          "label": "NJ Transit",
+          "group": "COMMUTER-RAIL",
+          "tone": "purple",
+          "order": 2,
+          "operatorKeywords": ["nj transit", "new jersey transit"]
+        },
+        {
+          "id": "PATH",
+          "label": "PATH (NY–NJ)",
+          "group": "PATH",
+          "tone": "amber",
+          "order": 1,
+          "operatorKeywords": ["path", "port authority trans-hudson"]
+        },
+        {
+          "id": "NYC-FERRY",
+          "label": "NYC Ferry",
+          "group": "NYC-FERRY",
+          "tone": "teal",
+          "order": 1,
+          "operatorKeywords": ["nyc ferry"]
+        },
+        {
+          "id": "SI-FERRY",
+          "label": "Staten Island Ferry",
+          "group": "SI-FERRY",
+          "tone": "teal",
+          "order": 0,
+          "operatorKeywords": ["staten island ferry"]
+        },
+        {
+          "id": "MTA-OMNY",
+          "label": "NYC Subway & Bus",
+          "group": "MTA-OMNY",
+          "tone": "blue",
+          "order": 0,
+          "operatorKeywords": ["mta", "new york city transit", "nyct", "bee-line", "westchester", "nice"]
+        }
+      ],
+      "groupTables": {
+        "MTA-OMNY": {
+          "authority": "MTA / OMNY",
+          "link": { "label": "OMNY Tap & Ride", "url": "https://omny.info/", "kind": "app" },
+          "tiersByZoneCount": [
+            { "maxZones": 99, "productName": "Single Ride (Subway / Local Bus)", "regularFare": 3.00, "reducedFare": 1.50, "validityMinutes": 120 }
+          ]
+        },
+        "PATH": {
+          "authority": "PATH (Port Authority)",
+          "link": { "label": "PATH Fares", "url": "https://www.panynj.gov/path/en/fares.html", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 99, "productName": "PATH Single Ride (TAPP / SmartLink)", "regularFare": 3.00, "reducedFare": 1.50, "validityMinutes": 120 }
+          ]
+        },
+        "NYC-FERRY": {
+          "authority": "NYC Ferry",
+          "link": { "label": "NYC Ferry Tickets", "url": "https://www.ferry.nyc/ticketing-info/", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 99, "productName": "NYC Ferry One-Way Ticket", "regularFare": 4.50, "reducedFare": 1.45, "validityMinutes": 90 }
+          ]
+        },
+        "SI-FERRY": {
+          "authority": "NYC DOT",
+          "tiersByZoneCount": [
+            { "maxZones": 99, "productName": "Staten Island Ferry (Free)", "regularFare": 0.00, "reducedFare": 0.00, "validityMinutes": 60 }
+          ]
+        },
+        "COMMUTER-RAIL": {
+          "authority": "MTA / Regional Rail",
+          "link": { "label": "LIRR & Metro-North Fares", "url": "https://www.mta.info/fares-tolls/lirr-metro-north", "kind": "tariff" }
+        }
+      },
+      "distanceFallback": {
+        "authority": "MTA / Regional Transit",
+        "productName": "Regional Rail / Combined Fare",
+        "baseFare": 5.00,
+        "perKm": 0.22,
+        "minFare": 5.00,
+        "maxFare": 28.00,
+        "roundStep": 0.25,
+        "reducedMultiplier": 0.5,
+        "validity": { "kind": "minutes", "value": 180 },
+        "validityLabel": "Zone & peak/off-peak rail fare (+ separate subway/bus OMNY tap if transferring)",
+        "zonesPrefix": "Regional",
+        "zonesSummary": "Multi-agency / commuter rail corridor",
+        "extraSteps": [
+          "Buy LIRR and Metro-North tickets in the MTA TrainTime app or station vending machines before boarding (CityTicket $5 off-peak / $7 peak within NYC).",
+          "Subway and bus connections require a separate $3.00 OMNY tap."
+        ]
+      },
+      "defaultSteps": [
+        "Tap any contactless credit/debit card, Apple Pay, Google Pay, or OMNY Card directly at subway turnstiles and bus readers ($3.00; 1 free subway–bus or bus–bus transfer within 2 hours).",
+        "Using the same OMNY card or device automatically caps weekly subway and local bus fares after 12 paid rides in 7 days."
+      ],
+      "conditionalSteps": [
+        {
+          "whenOperatorsAny": ["path", "port authority"],
+          "steps": [
+            "Tap contactless credit/debit, mobile wallet (TAPP), or a SmartLink card at PATH turnstiles (PATH does not include free transfers to MTA subway/bus)."
+          ]
+        },
+        {
+          "whenOperatorsAny": ["nj transit", "new jersey transit"],
+          "markEstimate": true,
+          "steps": [
+            "Buy NJ Transit rail tickets in the NJ TRANSIT mobile app or station vending machines before boarding."
+          ]
+        },
+        {
+          "whenOperatorsAny": ["nyc ferry"],
+          "steps": [
+            "Purchase and activate NYC Ferry tickets in the NYC Ferry app or at landing ticket vending machines before boarding."
+          ]
+        }
+      ],
+      "links": [
+        {
+          "label": "OMNY Tap & Ride",
+          "url": "https://omny.info/",
+          "kind": "app"
+        },
+        {
+          "label": "MTA Fares & Tolls",
+          "url": "https://www.mta.info/fares-tolls",
+          "kind": "tariff"
+        },
+        {
+          "label": "LIRR & Metro-North Fares",
+          "url": "https://www.mta.info/fares-tolls/lirr-metro-north",
+          "kind": "tariff"
+        },
+        {
+          "label": "PATH Fares",
+          "url": "https://www.panynj.gov/path/en/fares.html",
+          "kind": "tariff"
+        }
+      ]
+    },
+    {
+      "id": "nrt-niagara",
+      "regionId": "US-NY-BUF",
+      "authority": "Niagara Region Transit",
+      "currency": "CAD",
+      "reducedLabel": "10-Ride Card (per trip)",
+      "bbox": [42.82, 43.22, -79.42, -79.055],
+      "defaultZone": {
+        "id": "NRT",
+        "label": "Niagara Region",
+        "group": "NRT",
+        "tone": "teal",
+        "order": 0
+      },
+      "zones": [
+        {
+          "id": "NRT",
+          "label": "Niagara Region",
+          "group": "NRT",
+          "tone": "teal",
+          "order": 0,
+          "bbox": [42.82, 43.22, -79.42, -79.055]
+        }
+      ],
+      "groupTables": {
+        "NRT": {
+          "authority": "Niagara Region Transit",
+          "link": { "label": "NRT Fares", "url": "https://nrtransit.ca/fares/", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 99, "productName": "One Fare, Anywhere (2-Hour Transfer)", "regularFare": 3.50, "reducedFare": 3.10, "validityMinutes": 120 }
+          ]
+        }
+      },
+      "defaultSteps": [
+        "Pay with the Transit app (mobile fare), a Niagara Region Transit smart card, or exact cash ($3.50 CAD) when boarding — includes 2 hours of unlimited transfers across Niagara Falls, St. Catharines, Welland, Thorold, Fort Erie, and Niagara-on-the-Lake.",
+        "Children 12 and under ride free; tourist WEGO Green/Blue lines require a separate WEGO pass."
+      ],
+      "links": [
+        {
+          "label": "Niagara Region Transit Fares",
+          "url": "https://nrtransit.ca/fares/",
+          "kind": "tariff"
+        },
+        {
+          "label": "Niagara Parks WEGO",
+          "url": "https://www.niagaraparks.com/parking-and-transportation/",
+          "kind": "tariff"
+        }
+      ]
+    },
+    {
+      "id": "nfta-buffalo",
+      "regionId": "US-NY-BUF",
+      "authority": "NFTA-Metro",
+      "currency": "USD",
+      "reducedLabel": "Reduced (Youth / Senior / Disability)",
+      "bbox": [42.55, 43.22, -79.42, -78.40],
+      "bikeShare": {
+        "authority": "Reddy Bikeshare",
+        "productName": "Reddy Bikeshare Ride",
+        "regularFare": 1.00,
+        "validityMinutes": 30,
+        "validityLabel": "Pay-as-you-go (Reddy Bikeshare)",
+        "step": "Unlock a Reddy Bikeshare bike via the Social Bicycles app or at any Buffalo rack.",
+        "compositeStep": "Reddy Bikeshare leg is billed separately in the Reddy Bikeshare app.",
+        "link": {
+          "label": "Reddy Bikeshare",
+          "url": "https://reddybikeshare.socialbicycles.com/",
+          "kind": "bike"
+        }
+      },
+      "defaultZone": {
+        "id": "NFTA",
+        "label": "NFTA Metro",
+        "group": "NFTA",
+        "tone": "blue",
+        "order": 0
+      },
+      "zones": [
+        {
+          "id": "NFTA",
+          "label": "NFTA Metro",
+          "group": "NFTA",
+          "tone": "blue",
+          "order": 0,
+          "bbox": [42.55, 43.22, -79.42, -78.40]
+        }
+      ],
+      "groupTables": {
+        "NFTA": {
+          "authority": "NFTA-Metro",
+          "link": { "label": "NFTA Fare Info", "url": "https://metro.nfta.com/fares/fare-info", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 99, "productName": "Single Ride (MetGo / Bus & Rail)", "regularFare": 2.00, "reducedFare": 1.00, "validityMinutes": 120 }
+          ]
+        }
+      },
+      "defaultSteps": [
+        "Tap a MetGo card or scan the MetGo app on Metro Bus or at Metro Rail validators ($2.00 single ride with automatic $5.00 daily cap and free 2-hour transfers).",
+        "Exact cash ($2.00) is accepted on buses; Metro Rail uses proof-of-payment tickets from station vending machines (downtown Main St surface stations between Canalside and Fountain Plaza are a Free Fare Zone)."
+      ],
+      "links": [
+        {
+          "label": "NFTA Fare Info",
+          "url": "https://metro.nfta.com/fares/fare-info",
+          "kind": "tariff"
+        },
+        {
+          "label": "MetGo Card & App",
+          "url": "https://metro.nfta.com/fares/metgo",
+          "kind": "app"
+        }
+      ]
+    },
+    {
+      "id": "rtc-quebec-city",
+      "regionId": "CA-QC-QB",
+      "authority": "RTC / STLévis",
+      "currency": "CAD",
+      "reducedLabel": "Reduced (≤18 / 65+)",
+      "bbox": [46.55, 47.15, -71.65, -70.85],
+      "bikeShare": {
+        "authority": "àVélo",
+        "productName": "àVélo Single Ride",
+        "regularFare": 2.00,
+        "validityMinutes": 30,
+        "validityLabel": "Up to 30 min e-bike ride (àVélo)",
+        "step": "Unlock an àVélo electric bike in the àVélo app ($2.00 per 30-min ride; seasonal May–Oct).",
+        "compositeStep": "àVélo bike-share leg is billed separately in the àVélo app.",
+        "link": {
+          "label": "àVélo Pricing",
+          "url": "https://aveloquebec.ca/en/",
+          "kind": "bike"
+        }
+      },
+      "defaultZone": {
+        "id": "RTC",
+        "label": "RTC (Québec)",
+        "group": "RTC",
+        "tone": "blue",
+        "order": 0
+      },
+      "zones": [
+        {
+          "id": "STQ",
+          "label": "STQ Ferry",
+          "group": "STQ",
+          "tone": "teal",
+          "order": 1,
+          "operatorKeywords": ["traversiers", "stq"]
+        },
+        {
+          "id": "STLEVIS",
+          "label": "STLévis",
+          "group": "STLEVIS",
+          "tone": "amber",
+          "order": 1,
+          "operatorKeywords": ["lévis", "levis"]
+        },
+        {
+          "id": "RTC",
+          "label": "RTC (Québec)",
+          "group": "RTC",
+          "tone": "blue",
+          "order": 0,
+          "operatorKeywords": ["rtc", "capitale"]
+        }
+      ],
+      "groupTables": {
+        "RTC": {
+          "authority": "RTC Québec",
+          "link": { "label": "RTC Fare Schedule", "url": "https://www.rtcquebec.ca/en/rates-and-purchase/rates-and-passes/fare-schedule", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 99, "productName": "1 Fare (Ticket / Nomade / OPUS)", "regularFare": 3.85, "reducedFare": 3.15, "validityMinutes": 90 }
+          ]
+        },
+        "STLEVIS": {
+          "authority": "STLévis",
+          "link": { "label": "STLévis", "url": "https://www.stlevis.ca/", "kind": "tariff" },
+          "tiersByZoneCount": [
+            { "maxZones": 99, "productName": "1 Passage STLévis (OPUS / Nomade)", "regularFare": 3.85, "reducedFare": 3.15, "validityMinutes": 90 }
+          ]
+        },
+        "STQ": {
+          "authority": "Traversiers du Québec",
+          "tiersByZoneCount": [
+            { "maxZones": 99, "productName": "Québec–Lévis Foot Passenger", "regularFare": 4.00, "reducedFare": 3.25, "validityMinutes": 60 }
+          ]
+        }
+      },
+      "distanceFallback": {
+        "authority": "RTC / STLévis / STQ",
+        "productName": "Combined Québec–Lévis Fare",
+        "baseFare": 4.00,
+        "perKm": 0.12,
+        "minFare": 4.00,
+        "maxFare": 8.00,
+        "roundStep": 0.25,
+        "reducedMultiplier": 0.8,
+        "validity": { "kind": "minutes", "value": 90 },
+        "validityLabel": "Separate network fares (or Métropolitain pass across RTC, STLévis & Ferry)",
+        "zonesPrefix": "Métropolitain",
+        "zonesSummary": "Québec–Lévis multi-network crossing",
+        "extraSteps": [
+          "Crossing between RTC, STLévis, and the Québec–Lévis ferry requires separate single tickets or a Métropolitain OPUS pass."
+        ]
+      },
+      "defaultSteps": [
+        "Buy and activate fares in the RTC Nomade Paiement app, tap an OPUS or Occasional card on boarding, or pay $4.00 exact cash on board (90-minute transfers included).",
+        "Both RTC and STLévis fares can be purchased inside the RTC Nomade Paiement mobile app."
+      ],
+      "links": [
+        {
+          "label": "RTC Nomade Paiement",
+          "url": "https://www.rtcquebec.ca/en/rates-and-purchase/purchase-and-points-sale/rtc-nomade-paiement",
+          "kind": "app"
+        },
+        {
+          "label": "RTC Fare Schedule",
+          "url": "https://www.rtcquebec.ca/en/rates-and-purchase/rates-and-passes/fare-schedule",
+          "kind": "tariff"
+        },
+        {
+          "label": "STLévis",
+          "url": "https://www.stlevis.ca/",
+          "kind": "tariff"
+        }
+      ]
+    },
+    {
+      "id": "translink-vancouver",
+      "regionId": "CA-BC-YVR",
+      "authority": "TransLink",
+      "currency": "CAD",
+      "reducedLabel": "Concession (Youth / 65+)",
+      "bbox": [48.98, 49.50, -123.45, -122.25],
+      "bikeShare": {
+        "authority": "Mobi by Rogers",
+        "productName": "Mobi Single Ride",
+        "regularFare": 1.50,
+        "validityMinutes": 30,
+        "validityLabel": "Unlock + per-minute usage (Mobi by Rogers)",
+        "step": "Unlock a Mobi bike in the Mobi by Rogers app or at any Vancouver station kiosk.",
+        "compositeStep": "Mobi by Rogers leg is billed separately in the Mobi app.",
+        "link": {
+          "label": "Mobi Pricing",
+          "url": "https://www.mobibikes.ca/en/offers-subscription",
+          "kind": "bike"
+        }
+      },
+      "defaultZone": {
+        "id": "Z3",
+        "label": "Zone 3",
+        "group": "TRANSLINK",
+        "tone": "purple",
+        "order": 2
+      },
+      "zones": [
+        {
+          "id": "Z1",
+          "label": "Zone 1",
+          "group": "TRANSLINK",
+          "tone": "blue",
+          "order": 0,
+          "bbox": [49.202, 49.302, -123.275, -123.023]
+        },
+        {
+          "id": "Z2",
+          "label": "Zone 2",
+          "group": "TRANSLINK",
+          "tone": "teal",
+          "order": 1,
+          "bbox": [49.100, 49.202, -123.240, -123.023]
+        },
+        {
+          "id": "Z2",
+          "label": "Zone 2",
+          "group": "TRANSLINK",
+          "tone": "teal",
+          "order": 1,
+          "bbox": [49.195, 49.305, -123.023, -122.890]
+        },
+        {
+          "id": "Z2",
+          "label": "Zone 2",
+          "group": "TRANSLINK",
+          "tone": "teal",
+          "order": 1,
+          "bbox": [49.302, 49.420, -123.320, -122.890]
+        }
+      ],
+      "groupTables": {
+        "TRANSLINK": {
+          "authority": "TransLink (Compass)",
+          "busOnlyMaxOrder": 2,
+          "busOnlyProduct": {
+            "productName": "1-Zone Bus Fare (Compass)",
+            "regularFare": 2.85,
+            "reducedFare": 2.15,
+            "validity": { "kind": "minutes", "value": 90 },
+            "validityLabel": "All TransLink buses are 1-Zone (valid 90 min)"
+          },
+          "combinations": [
+            {
+              "maxOrder": 0,
+              "productName": "1-Zone Fare (Compass Stored Value)",
+              "regularFare": 2.85,
+              "reducedFare": 2.15,
+              "validity": { "kind": "minutes", "value": 90 },
+              "validityLabel": "Valid 90 min across bus, SkyTrain & SeaBus",
+              "zones": [{ "id": "Z1", "label": "Zone 1", "tone": "blue" }],
+              "zonesSummary": "Zone 1"
+            },
+            {
+              "maxOrder": 1,
+              "productName": "2-Zone Fare (Compass Stored Value)",
+              "regularFare": 4.20,
+              "reducedFare": 3.15,
+              "validity": { "kind": "minutes", "value": 90 },
+              "validityLabel": "Valid 90 min (drops to 1-Zone after 6:30 p.m. & weekends)",
+              "zones": [
+                { "id": "Z1", "label": "Zone 1", "tone": "blue" },
+                { "id": "Z2", "label": "Zone 2", "tone": "teal" }
+              ],
+              "zonesSummary": "Zones 1 + 2"
+            },
+            {
+              "maxOrder": 2,
+              "productName": "3-Zone Fare (Compass Stored Value)",
+              "regularFare": 5.40,
+              "reducedFare": 4.15,
+              "validity": { "kind": "minutes", "value": 90 },
+              "validityLabel": "Valid 90 min (drops to 1-Zone after 6:30 p.m. & weekends)",
+              "zones": [
+                { "id": "Z1", "label": "Zone 1", "tone": "blue" },
+                { "id": "Z2", "label": "Zone 2", "tone": "teal" },
+                { "id": "Z3", "label": "Zone 3", "tone": "purple" }
+              ],
+              "zonesSummary": "Zones 1 + 2 + 3"
+            }
+          ]
+        }
+      },
+      "defaultSteps": [
+        "Tap a Compass Card (lowest stored-value fare) or contactless credit/debit/Apple/Google Pay (cash-rate fare) on boarding; tap OUT at SkyTrain & SeaBus fare gates so only the zones travelled are charged.",
+        "All buses are 1-Zone at all times, and SkyTrain/SeaBus drop to 1-Zone after 6:30 p.m. weekdays and all day weekends & holidays. Trips departing YVR-Airport / Sea Island stations add a $6.50 YVR AddFare."
+      ],
+      "conditionalSteps": [
+        {
+          "whenOperatorsAny": ["bc ferries"],
+          "markEstimate": true,
+          "steps": [
+            "BC Ferries crossings require a separate BC Ferries ticket purchased online or at the terminal."
+          ]
+        },
+        {
+          "whenOperatorsAny": ["aquabus"],
+          "markEstimate": true,
+          "steps": [
+            "False Creek Aquabus ferries charge a separate onboard fare and do not accept Compass Cards."
+          ]
+        }
+      ],
+      "links": [
+        {
+          "label": "TransLink Fares & Zones",
+          "url": "https://www.translink.ca/transit-fares/pricing-and-fare-zones",
+          "kind": "tariff"
+        },
+        {
+          "label": "Compass Card",
+          "url": "https://www.translink.ca/transit-fares/compass-card",
+          "kind": "app"
+        }
+      ]
+    }
+  ]
+}
