@@ -7,33 +7,6 @@ import os
 import urllib.request
 from pathlib import Path
 
-SWISS_GTFS_FEEDS = [
-    "mdb-3619",
-    "mdb-2053",
-]
-
-MONTREAL_GTFS_FEEDS = [
-    "mdb-2126",
-    "tld-6691",
-    "mdb-748",
-    "mdb-751",
-    "mdb-3190",
-    "mdb-741",
-    "mdb-742",
-    "mdb-743",
-    "mdb-744",
-    "mdb-750",
-    "mdb-752",
-    "mdb-753",
-    "mdb-754",
-    "mdb-755",
-    "mdb-2142",
-    "tld-5630",
-    "tld-5722",
-    "tld-6692",
-    "mdb-735",
-]
-
 USER_AGENT = "umstieg-ingest/1.0"
 
 
@@ -111,64 +84,64 @@ def fetch_gbfs(gbfs_url: str, out_dir: Path, feed_names: set[str] | None = None)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Download Swiss and Greater Montreal transit datasets.")
+    parser = argparse.ArgumentParser(description="Download configured regional transit datasets.")
     parser.add_argument("--raw-dir", type=Path, default=Path("./datasets/raw"))
+    parser.add_argument("--regions-file", type=Path, default=Path("./regions/regions.json"))
     parser.add_argument("--workers", type=int, default=6)
+    parser.add_argument("--region", action="append", default=[])
     args = parser.parse_args()
 
+    reg_doc = json.loads(args.regions_file.read_text(encoding="utf-8"))
+    regions = reg_doc.get("regions", [])
+    if args.region:
+        wanted = {r.strip() for r in args.region if r.strip()}
+        regions = [r for r in regions if r["id"] in wanted]
     raw_dir: Path = args.raw_dir
-    (raw_dir / "gtfs").mkdir(parents=True, exist_ok=True)
-    (raw_dir / "gtfs_rt").mkdir(parents=True, exist_ok=True)
-    (raw_dir / "gbfs").mkdir(parents=True, exist_ok=True)
-    (raw_dir / "montreal" / "gtfs").mkdir(parents=True, exist_ok=True)
-    (raw_dir / "montreal" / "gbfs").mkdir(parents=True, exist_ok=True)
 
-    catalog_path = raw_dir / "catalog.json"
-    if not catalog_path.exists():
-        catalog_path.write_text("[]", encoding="utf-8")
+    tasks: list[tuple[str, Path, bool, bool]] = []
+    for reg in regions:
+        rid = reg["id"]
+        reg_gtfs_dir = raw_dir / "regions" / rid / "gtfs"
+        reg_gtfs_dir.mkdir(parents=True, exist_ok=True)
+        for feed in reg.get("gtfsFeeds", []):
+            fid = feed["id"]
+            url = feed["url"]
+            primary = bool(feed.get("primary", False))
+            tasks.append((url, reg_gtfs_dir / f"{fid}.zip", True, primary))
 
-    tasks: list[tuple[str, Path, bool]] = []
-    for fid in SWISS_GTFS_FEEDS:
-        tasks.append((f"https://files.mobilitydatabase.org/{fid}/latest.zip", raw_dir / "gtfs" / f"{fid}.zip", True))
-    for fid in MONTREAL_GTFS_FEEDS:
-        tasks.append((f"https://files.mobilitydatabase.org/{fid}/latest.zip", raw_dir / "montreal" / "gtfs" / f"{fid}.zip", True))
-
-    print(f"[Fetch] Downloading {len(tasks)} GTFS feeds (Switzerland + Greater Montreal)...", flush=True)
+    region_names = ", ".join(r.get("name", r["id"]) for r in regions)
+    print(f"[Fetch] Downloading {len(tasks)} GTFS feeds ({region_names})...", flush=True)
     failures: list[str] = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
-        future_map = {pool.submit(download_file, u, p, vz): (u, p) for u, p, vz in tasks}
+        future_map = {
+            pool.submit(download_file, u, p, vz): (u, p, prim)
+            for u, p, vz, prim in tasks
+        }
         for fut in concurrent.futures.as_completed(future_map):
-            url, path = future_map[fut]
+            url, path, primary = future_map[fut]
             try:
                 name, size = fut.result()
                 print(f"[Fetch] OK {name} ({size / 1_048_576:.2f} MB)", flush=True)
             except Exception as exc:
                 print(f"[Fetch] FAIL {path.name}: {exc}", flush=True)
-                if path.stem in ("mdb-3619", "mdb-2126"):
+                if primary:
                     failures.append(f"{path.name}: {exc}")
 
     if failures:
         raise RuntimeError(f"primary feeds failed: {failures}")
 
-    try:
-        n_ch = fetch_gbfs(
-            "https://www.sharedmobility.ch/gbfs.json",
-            raw_dir / "gbfs" / "gbfs-sharedmobility.ch",
-            {"providers", "system_information", "station_information", "station_status", "free_bike_status"},
-        )
-        print(f"[Fetch] OK Swiss GBFS ({n_ch} subfeeds)", flush=True)
-    except Exception as exc:
-        print(f"[Fetch] warning: Swiss GBFS failed: {exc}", flush=True)
-
-    try:
-        n_mtl = fetch_gbfs(
-            "https://gbfs.velobixi.com/gbfs/gbfs.json",
-            raw_dir / "montreal" / "gbfs" / "gbfs-Bixi_MTL",
-            {"system_information", "station_information", "station_status"},
-        )
-        print(f"[Fetch] OK BIXI Montreal GBFS ({n_mtl} subfeeds)", flush=True)
-    except Exception as exc:
-        print(f"[Fetch] warning: BIXI GBFS failed: {exc}", flush=True)
+    for reg in regions:
+        rid = reg["id"]
+        for gbfs in reg.get("gbfsFeeds", []):
+            gid = gbfs["id"]
+            url = gbfs["url"]
+            subfeeds = set(gbfs["subfeeds"]) if gbfs.get("subfeeds") else None
+            out_dir = raw_dir / "regions" / rid / "gbfs" / gid
+            try:
+                count = fetch_gbfs(url, out_dir, subfeeds)
+                print(f"[Fetch] OK {rid} GBFS {gid} ({count} subfeeds)", flush=True)
+            except Exception as exc:
+                print(f"[Fetch] warning: {rid} GBFS {gid} failed: {exc}", flush=True)
 
     return 0
 

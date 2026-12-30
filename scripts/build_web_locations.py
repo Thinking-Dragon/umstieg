@@ -18,7 +18,7 @@ def main() -> None:
         with open(lp_path, encoding="utf-8", newline="") as f:
             r = csv.DictReader(f)
             for row in r:
-                sids = row.get("station_ids", "")
+                sids = row.get("station_seq") or row.get("station_ids", "")
                 if not sids:
                     continue
                 for tok in sids.split(";"):
@@ -36,10 +36,10 @@ def main() -> None:
             lat = round(float(row["lat"]), 5)
             lon = round(float(row["lon"]), 5)
             modes_mask = int(row["modes_mask"])
-            in_ch = int(row["in_switzerland"])
-            didok = row["didok"].strip()
+            region_id = (row.get("region_id") or "").strip()
+            timezone = (row.get("timezone") or "").strip()
             rank = degree.get(sid, 0)
-            stations.append([sid, name, lat, lon, modes_mask, in_ch, didok, rank])
+            stations.append([sid, name, lat, lon, modes_mask, region_id, timezone, rank])
 
     def sort_key(item: list) -> tuple:
         _, name, _, _, modes_mask, _, _, rank = item
@@ -50,15 +50,15 @@ def main() -> None:
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     payload = {
-        "version": 1,
+        "version": 2,
         "count": len(stations),
-        "fields": ["id", "name", "lat", "lon", "modesMask", "inCh", "didok", "rank"],
+        "fields": ["id", "name", "lat", "lon", "modesMask", "regionId", "timezone", "rank"],
         "stations": stations,
     }
     args.out.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     size_kb = args.out.stat().st_size / 1024.0
     print(f"Wrote {len(stations):,} stations to {args.out} ({size_kb:.1f} KB)")
-    print("Top 10 hubs:", [(s[1], s[6], s[7]) for s in stations[:10]])
+    print("Top 10 hubs:", [(s[1], s[5], s[7]) for s in stations[:10]])
 
 if __name__ == "__main__":
     main()

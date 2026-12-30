@@ -1,34 +1,34 @@
+from __future__ import annotations
+
 import argparse
 import csv
 import json
 import shutil
 from pathlib import Path
 
+TABLES = [
+    "manifest.json",
+    "stations.csv",
+    "stops.csv",
+    "agencies.csv",
+    "routes.csv",
+    "services.csv",
+    "line_patterns.csv",
+    "trips.csv",
+    "stop_times.csv",
+    "station_footpaths.csv",
+    "shared_mobility_stations.csv",
+]
+
 
 def count_rows(csv_path: Path) -> int:
+    if not csv_path.exists():
+        return 0
     with open(csv_path, "r", encoding="utf-8") as f:
-        return sum(1 for _ in f) - 1
+        return max(0, sum(1 for _ in f) - 1)
 
 
-def merge_regions(base_dir: Path, add_dir: Path, out_dir: Path) -> dict:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for fn in [
-        "manifest.json",
-        "stations.csv",
-        "stops.csv",
-        "agencies.csv",
-        "routes.csv",
-        "services.csv",
-        "line_patterns.csv",
-        "trips.csv",
-        "stop_times.csv",
-        "station_footpaths.csv",
-        "shared_mobility_stations.csv",
-    ]:
-        src = base_dir / fn
-        if src.exists():
-            shutil.copy2(src, out_dir / fn)
-
+def append_region(out_dir: Path, add_dir: Path) -> None:
     station_off = count_rows(out_dir / "stations.csv")
     stop_off = count_rows(out_dir / "stops.csv")
     agency_off = count_rows(out_dir / "agencies.csv")
@@ -126,6 +126,19 @@ def merge_regions(base_dir: Path, add_dir: Path, out_dir: Path) -> dict:
         for row in r:
             w.writerow(row)
 
+
+def merge_many(input_dirs: list[Path], out_dir: Path) -> dict:
+    if not input_dirs:
+        raise ValueError("at least one input directory is required")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    first = input_dirs[0]
+    for fn in TABLES:
+        src = first / fn
+        if src.exists():
+            shutil.copy2(src, out_dir / fn)
+    for add_dir in input_dirs[1:]:
+        append_region(out_dir, add_dir)
+
     stats = {
         "stations": count_rows(out_dir / "stations.csv"),
         "stops": count_rows(out_dir / "stops.csv"),
@@ -142,11 +155,20 @@ def merge_regions(base_dir: Path, add_dir: Path, out_dir: Path) -> dict:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--base-dir", type=Path, required=True)
-    parser.add_argument("--add-dir", type=Path, required=True)
+    parser.add_argument("--inputs", type=Path, nargs="+")
+    parser.add_argument("--base-dir", type=Path)
+    parser.add_argument("--add-dir", type=Path)
     parser.add_argument("--out-dir", type=Path, required=True)
     args = parser.parse_args()
-    stats = merge_regions(args.base_dir, args.add_dir, args.out_dir)
+    dirs: list[Path] = []
+    if args.inputs:
+        dirs.extend(args.inputs)
+    else:
+        if args.base_dir:
+            dirs.append(args.base_dir)
+        if args.add_dir:
+            dirs.append(args.add_dir)
+    stats = merge_many(dirs, args.out_dir)
     print(json.dumps(stats, indent=2))
     return 0
 
