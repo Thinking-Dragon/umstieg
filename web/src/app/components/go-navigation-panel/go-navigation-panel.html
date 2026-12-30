@@ -1,0 +1,433 @@
+<div id="go-navigation-panel" class="go-panel" aria-label="Live trip guidance">
+  @let snap = snapshot();
+
+  <div class="go-live-bar">
+    <div class="go-live-meta tabular-nums">
+      <span
+        class="go-live-badge"
+        [class.go-live-badge--sim]="snap.simulated"
+        [class.go-live-badge--arrived]="snap.phase === 'arrived'"
+      >
+        <span class="go-live-dot" aria-hidden="true"></span>
+        <span>{{ snap.simulated ? 'SIM' : snap.phase === 'arrived' ? 'DONE' : 'LIVE' }}</span>
+      </span>
+      @if (snap.phase === 'arrived') {
+        <span class="go-eta-text">Destination reached</span>
+      } @else {
+        <span class="go-eta-text">
+          <strong>{{ formatDuration(snap.remainingDurationSec) }}</strong>
+          left &middot; ETA {{ formatTime(snap.etaIso) }}
+        </span>
+      }
+    </div>
+
+    <div class="go-toolbar">
+      <button
+        id="go-audio-btn"
+        type="button"
+        class="go-icon-btn"
+        [class.go-icon-btn--active]="audioEnabled()"
+        [attr.aria-pressed]="audioEnabled()"
+        [title]="audioEnabled() ? 'Mute voice alerts' : 'Enable voice alerts'"
+        [attr.aria-label]="audioEnabled() ? 'Mute voice alerts' : 'Enable voice alerts'"
+        (click)="toggleAudio.emit()"
+      >
+        @if (audioEnabled()) {
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+        } @else {
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        }
+      </button>
+
+      <button
+        id="go-follow-btn"
+        type="button"
+        class="go-icon-btn"
+        [class.go-icon-btn--active]="followUser()"
+        [attr.aria-pressed]="followUser()"
+        [title]="followUser() ? 'Map following position' : 'Re-center map on position'"
+        [attr.aria-label]="followUser() ? 'Map following position' : 'Re-center map on position'"
+        (click)="toggleFollow.emit()"
+      >
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
+        </svg>
+      </button>
+
+      <button
+        id="go-end-btn"
+        type="button"
+        class="go-end-btn"
+        (click)="endGo.emit()"
+      >
+        End
+      </button>
+
+      <sbb-mini-button
+        id="panel-collapse-btn"
+        [iconName]="isMobilePortrait() ? 'chevron-small-down-small' : 'chevron-small-left-small'"
+        title="Minimize to live banner"
+        aria-label="Minimize to live banner"
+        (click)="collapsePanel.emit()"
+      ></sbb-mini-button>
+    </div>
+  </div>
+
+  <section
+    id="go-hero-card"
+    class="go-hero"
+    [class.go-hero--attention]="snap.urgency === 'attention'"
+    [class.go-hero--alert]="snap.urgency === 'alert'"
+    [class.go-hero--success]="snap.urgency === 'success'"
+    aria-live="polite"
+  >
+    <div class="go-hero-main">
+      <div
+        class="go-glyph"
+        [style.background]="
+          snap.urgency === 'alert'
+            ? 'var(--accent-swiss)'
+            : snap.urgency === 'success'
+              ? '#059669'
+              : snap.activeLeg && snap.phase !== 'walking' && snap.phase !== 'approaching_start' && snap.phase !== 'locating'
+                ? snap.activeLeg.color
+                : 'var(--bg-subtle)'
+        "
+        [style.color]="
+          snap.urgency === 'alert' ||
+          snap.urgency === 'success' ||
+          (snap.activeLeg && snap.phase !== 'walking' && snap.phase !== 'approaching_start' && snap.phase !== 'locating')
+            ? '#ffffff'
+            : 'var(--ink-primary)'
+        "
+        aria-hidden="true"
+      >
+        @switch (snap.turnDirection) {
+          @case ('left') {
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15 20v-7a3 3 0 0 0-3-3H5"></path>
+              <polyline points="9 6 5 10 9 14"></polyline>
+            </svg>
+          }
+          @case ('sharp_left') {
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17 20V8a3 3 0 0 0-5.12-2.12L6 12"></path>
+              <polyline points="6 7 6 12 11 12"></polyline>
+            </svg>
+          }
+          @case ('slight_left') {
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M15 20v-6l-6-7"></path>
+              <polyline points="9 12 9 7 14 7"></polyline>
+            </svg>
+          }
+          @case ('right') {
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 20v-7a3 3 0 0 1 3-3h7"></path>
+              <polyline points="15 6 19 10 15 14"></polyline>
+            </svg>
+          }
+          @case ('sharp_right') {
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 20V8a3 3 0 0 1 5.12-2.12L18 12"></path>
+              <polyline points="18 7 18 12 13 12"></polyline>
+            </svg>
+          }
+          @case ('slight_right') {
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 20v-6l6-7"></path>
+              <polyline points="15 12 15 7 10 7"></polyline>
+            </svg>
+          }
+          @case ('arrive') {
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="20 6 9 17 4 12"></polyline>
+            </svg>
+          }
+          @case ('transfer') {
+            <sbb-icon name="arrows-left-right-small" class="go-glyph-sbb"></sbb-icon>
+          }
+          @case ('board') {
+            <sbb-icon [name]="snap.activeLeg ? modeIcon(snap.activeLeg.mode) : 'train-small'" class="go-glyph-sbb"></sbb-icon>
+          }
+          @case ('ride') {
+            <sbb-icon [name]="snap.activeLeg ? modeIcon(snap.activeLeg.mode) : 'train-small'" class="go-glyph-sbb"></sbb-icon>
+          }
+          @default {
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="12" y1="19" x2="12" y2="5"></line>
+              <polyline points="6 11 12 5 18 11"></polyline>
+            </svg>
+          }
+        }
+      </div>
+
+      <div class="go-hero-copy">
+        <div class="go-hero-tags">
+          <span class="go-phase-tag">{{ phaseBadgeLabel() }}</span>
+          @if (snap.activeLeg?.lineShortName) {
+            <span
+              class="go-line-chip"
+              [style.background]="snap.activeLeg!.color"
+            >
+              {{ snap.activeLeg!.lineShortName }}
+            </span>
+          }
+          @if (snap.distanceToActionM !== null && snap.phase !== 'arrived') {
+            <span class="go-dist-chip tabular-nums">
+              {{ formatDistance(snap.distanceToActionM) }}
+            </span>
+          }
+        </div>
+        <h2 id="go-headline" class="go-headline">{{ snap.headline }}</h2>
+        <p id="go-detail" class="go-detail">{{ snap.detail }}</p>
+      </div>
+    </div>
+
+    @if (snap.offRoute) {
+      <div class="go-alert-strip go-alert-strip--warn">
+        <span class="tabular-nums">
+          Off route ({{ formatDistance(snap.offRouteDistanceM) }} away)
+        </span>
+        <button
+          id="go-reroute-btn"
+          type="button"
+          class="go-inline-btn"
+          (click)="rerouteFromPosition.emit()"
+        >
+          Reroute from here
+        </button>
+      </div>
+    } @else if (snap.farFromRoute || (snap.phase === 'locating' && (geoState().status === 'denied' || geoState().status === 'unavailable'))) {
+      <div class="go-alert-strip">
+        <span>
+          @if (snap.farFromRoute) {
+            Preview live steps along this trip
+          } @else {
+            Enable GPS or preview live steps
+          }
+        </span>
+        <div class="go-alert-actions">
+          @if (geoState().status === 'denied' || geoState().status === 'unavailable') {
+            <button
+              type="button"
+              class="go-inline-btn"
+              (click)="retryGps.emit()"
+            >
+              Retry GPS
+            </button>
+          }
+          <button
+            id="go-simulate-cta"
+            type="button"
+            class="go-inline-btn go-inline-btn--primary"
+            (click)="startSimulation.emit()"
+          >
+            Simulate
+          </button>
+        </div>
+      </div>
+    }
+
+    <div class="go-progress-wrap" aria-label="Trip progress">
+      <div class="go-progress-track">
+        @for (leg of itinerary().legs; track leg.id; let i = $index) {
+          @let fill = (snap.legProgresses[i] ?? 0) * 100;
+          <div class="go-progress-seg" [style.flex-grow]="legWeight(leg)">
+            <div
+              class="go-progress-fill"
+              [style.width.%]="fill"
+              [style.background]="leg.mode === 'walk' ? 'var(--ink-secondary)' : leg.color"
+            ></div>
+          </div>
+        }
+      </div>
+    </div>
+  </section>
+
+  @if (snap.nextPreview; as next) {
+    <div class="go-next-up">
+      <span class="go-next-label">Then</span>
+      <span
+        class="go-next-dot"
+        [style.background]="next.mode === 'walk' ? 'var(--ink-secondary)' : next.color"
+        aria-hidden="true"
+      ></span>
+      <div class="go-next-copy">
+        <strong>{{ next.title }}</strong>
+        <span class="tabular-nums">{{ next.subtitle }}</span>
+      </div>
+    </div>
+  }
+
+  <div class="go-steps-scroll">
+    @for (leg of itinerary().legs; track leg.id; let i = $index) {
+      @let isDone = i < snap.activeLegIndex || snap.phase === 'arrived';
+      @let isCurrent = i === snap.activeLegIndex && snap.phase !== 'arrived';
+
+      <div
+        class="go-leg-card"
+        [class.go-leg-card--done]="isDone"
+        [class.go-leg-card--current]="isCurrent"
+        role="button"
+        tabindex="0"
+        (click)="focusLeg.emit(leg.id)"
+        (keydown.enter)="focusLeg.emit(leg.id)"
+      >
+        <div class="go-leg-head">
+          <div class="go-leg-left">
+            @if (isDone) {
+              <span class="go-leg-done-check" aria-hidden="true">
+                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="3.5 8.5 6.5 11.5 12.5 4.5"></polyline>
+                </svg>
+              </span>
+            } @else {
+              <span
+                class="go-leg-pill"
+                [class.go-leg-pill--walk]="leg.mode === 'walk'"
+                [style.background]="leg.mode === 'walk' ? 'var(--bg-subtle)' : leg.color"
+                [style.color]="leg.mode === 'walk' ? 'var(--ink-primary)' : '#ffffff'"
+              >
+                <sbb-icon [name]="modeIcon(leg.mode)" class="go-leg-pill-icon"></sbb-icon>
+                <span>{{ leg.lineShortName || leg.modeLabel }}</span>
+              </span>
+            }
+
+            <div class="go-leg-titles">
+              <span class="go-leg-title">
+                @if (leg.mode === 'walk' || leg.mode === 'shared_bike') {
+                  {{ leg.mode === 'shared_bike' ? 'Cycle' : 'Walk' }} to {{ leg.to.name }}
+                } @else {
+                  {{ leg.from.name }} &rarr; {{ leg.to.name }}
+                }
+              </span>
+              <span class="go-leg-sub tabular-nums">
+                @if (leg.headsign) {
+                  towards {{ leg.headsign }} &middot;
+                }
+                {{ formatDuration(leg.durationSec) }}
+                @if (leg.from.platform) {
+                  &middot; {{ leg.from.platform }}
+                }
+              </span>
+            </div>
+          </div>
+
+          <span class="go-leg-time tabular-nums">{{ formatTime(leg.from.timeIso) }}</span>
+        </div>
+
+        @if (isCurrent && snap.activeStops.length > 1) {
+          <div class="go-stops-tracker" (click)="$event.stopPropagation()">
+            <ul class="go-stops-list">
+              @for (st of visibleActiveStops(); track st.name + st.timeIso) {
+                <li
+                  class="go-stop-item"
+                  [class.go-stop-item--passed]="st.state === 'passed'"
+                  [class.go-stop-item--next]="st.state === 'next'"
+                  [class.go-stop-item--alight]="st.state === 'alight'"
+                >
+                  <span
+                    class="go-stop-dot"
+                    [style.border-color]="st.state === 'passed' ? 'var(--border-strong)' : leg.color"
+                    [style.background]="st.state === 'next' || st.state === 'alight' ? leg.color : 'var(--bg-surface)'"
+                    aria-hidden="true"
+                  ></span>
+                  <span class="go-stop-name">{{ st.name }}</span>
+                  @if (st.state === 'next') {
+                    <sbb-chip-label color="charcoal" size="xxxs">Next</sbb-chip-label>
+                  } @else if (st.state === 'alight') {
+                    <sbb-chip-label color="milk" size="xxxs">Get off</sbb-chip-label>
+                  }
+                  <span class="go-stop-time tabular-nums">{{ formatTime(st.timeIso) }}</span>
+                </li>
+              }
+            </ul>
+
+            @if (hiddenActiveStopsCount() > 0 || showAllActiveStops()) {
+              <button
+                type="button"
+                class="go-stops-toggle"
+                (click)="toggleActiveStops()"
+              >
+                @if (showAllActiveStops()) {
+                  Show fewer stops
+                } @else {
+                  Show all {{ snap.activeStops.length }} stops
+                }
+              </button>
+            }
+          </div>
+        }
+      </div>
+    }
+  </div>
+
+  <footer class="go-footer">
+    @if (snap.simulated) {
+      <div class="go-sim-controls">
+        <button
+          id="go-sim-play-btn"
+          type="button"
+          class="go-sim-btn"
+          [attr.aria-label]="snap.simPlaying ? 'Pause simulation' : 'Play simulation'"
+          (click)="toggleSimPlay.emit()"
+        >
+          @if (snap.simPlaying) {
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+              <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+            </svg>
+          } @else {
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <polygon points="6 4 20 12 6 20 6 4"></polygon>
+            </svg>
+          }
+        </button>
+
+        <input
+          id="go-sim-scrubber"
+          type="range"
+          min="0"
+          max="1000"
+          class="go-sim-slider"
+          aria-label="Simulated position along route"
+          [value]="snap.simProgress * 1000"
+          (input)="onScrubInput($event)"
+        />
+
+        <button
+          id="go-sim-exit-btn"
+          type="button"
+          class="go-footer-link"
+          (click)="exitSimulation.emit()"
+        >
+          Live GPS
+        </button>
+      </div>
+    } @else {
+      <div class="go-gps-footer">
+        <span class="go-gps-status tabular-nums">
+          <sbb-icon name="gps-small" class="go-gps-icon"></sbb-icon>
+          <span>{{ gpsStatusLabel() }}</span>
+        </span>
+        <button
+          id="go-simulate-btn"
+          type="button"
+          class="go-footer-link"
+          (click)="startSimulation.emit()"
+        >
+          Simulate
+        </button>
+      </div>
+    }
+  </footer>
+</div>
