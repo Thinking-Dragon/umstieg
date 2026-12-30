@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Umstieg</string>
+    <string name="title_activity_main">Umstieg</string>
+    <string name="package_name">net.thinkingcloud.umstieg</string>
+    <string name="custom_url_scheme">net.thinkingcloud.umstieg</string>
+</resources>
