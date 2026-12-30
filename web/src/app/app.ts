@@ -8,7 +8,7 @@ import {
   signal,
   untracked,
 } from '@angular/core';
-import { Subscription } from 'rxjs';
+import { Subscription, forkJoin } from 'rxjs';
 import {
   SbbMiniButton,
   SbbTransparentButton,
@@ -23,12 +23,25 @@ import {
   SbbPearlChain,
   SbbPearlChainNode,
 } from '@sbb-esta/lyne-angular/pearl-chain';
+import { GoNavigationPanelComponent } from './components/go-navigation-panel/go-navigation-panel';
 import { LocationAutocompleteComponent } from './components/location-autocomplete/location-autocomplete';
 import { TripMapComponent } from './components/trip-map/trip-map';
-import { TripSummaryPanelComponent } from './components/trip-summary-panel/trip-summary-panel';
-import { SelectedPlace } from './models/location.model';
-import { Itinerary, LegMode, RouteQueryResponse } from './models/routing.model';
+import {
+  GatePinRequest,
+  TripSummaryPanelComponent,
+} from './components/trip-summary-panel/trip-summary-panel';
+import { RegionPreset, SelectedPlace } from './models/location.model';
+import {
+  FlightModePreference,
+  FlightQueryOptions,
+  Itinerary,
+  LegMode,
+  PublicAirportInfo,
+  RouteQueryResponse,
+  UserFlightSpec,
+} from './models/routing.model';
 import { GeolocationService } from './services/geolocation.service';
+import { GoNavigationService } from './services/go-navigation.service';
 import { LocationIndexService } from './services/location-index.service';
 import { RoutingService } from './services/routing.service';
 
@@ -55,49 +68,48 @@ function currentLocalTimeInput(): string {
   return `${hh}:${mm}`;
 }
 
-function formatZoneOffset(date: Date, timeZone: string): string {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    timeZoneName: 'shortOffset',
-  }).formatToParts(date);
-  const raw = parts.find((p) => p.type === 'timeZoneName')?.value ?? 'GMT';
-  const m = /^GMT([+-])(\d{1,2})(?::?(\d{2}))?$/.exec(raw);
-  if (!m) {
-    return timeZone === 'America/Toronto' ? '-05:00' : '+01:00';
+function formatZoneOffset(date: Date, timeZone: string): string | null {
+  try {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      timeZoneName: 'shortOffset',
+    }).formatToParts(date);
+    const raw = parts.find((p) => p.type === 'timeZoneName')?.value ?? '';
+    if (raw === 'GMT' || raw === 'UTC') {
+      return '+00:00';
+    }
+    const m = /^(?:GMT|UTC)([+-])(\d{1,2})(?::?(\d{2}))?$/.exec(raw);
+    if (!m) return null;
+    return `${m[1]}${m[2].padStart(2, '0')}:${(m[3] ?? '00').padStart(2, '0')}`;
+  } catch {
+    return null;
   }
-  return `${m[1]}${m[2].padStart(2, '0')}:${(m[3] ?? '00').padStart(2, '0')}`;
 }
 
-function dateTimeInputToIso(ymd: string, hhmm: string, originLon: number): string {
-  const tz = originLon < -20 ? 'America/Toronto' : 'Europe/Zurich';
+function dateTimeInputToIso(
+  ymd: string,
+  hhmm: string,
+  timeZone?: string,
+): string {
   const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd);
-  let y: string;
-  let mo: string;
-  let da: string;
-  let refDate = new Date();
-  if (dateMatch) {
-    y = dateMatch[1];
-    mo = dateMatch[2];
-    da = dateMatch[3];
-    refDate = new Date(Number(y), Number(mo) - 1, Number(da), 12, 0, 0);
-  } else {
-    const dateParts = new Intl.DateTimeFormat('en-CA', {
-      timeZone: tz,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).formatToParts(refDate);
-    y = dateParts.find((p) => p.type === 'year')?.value ?? '2026';
-    mo = dateParts.find((p) => p.type === 'month')?.value ?? '12';
-    da = dateParts.find((p) => p.type === 'day')?.value ?? '28';
-  }
+  const now = new Date();
+  const y = dateMatch ? dateMatch[1] : String(now.getFullYear());
+  const mo = dateMatch ? dateMatch[2] : String(now.getMonth() + 1).padStart(2, '0');
+  const da = dateMatch ? dateMatch[3] : String(now.getDate()).padStart(2, '0');
   const [hStr, mStr] = hhmm.split(':');
   const h = Number(hStr);
   const m = Number(mStr);
   const hh = Number.isNaN(h) ? '08' : String(h).padStart(2, '0');
   const mm = Number.isNaN(m) ? '30' : String(m).padStart(2, '0');
-  const offset = formatZoneOffset(refDate, tz);
-  return `${y}-${mo}-${da}T${hh}:${mm}:00${offset}`;
+
+  if (timeZone) {
+    const refDate = new Date(Number(y), Number(mo) - 1, Number(da), 12, 0, 0);
+    const offset = formatZoneOffset(refDate, timeZone);
+    if (offset) {
+      return `${y}-${mo}-${da}T${hh}:${mm}:00${offset}`;
+    }
+  }
+  return `${y}-${mo}-${da}T${hh}:${mm}:00`;
 }
 
 function formatReadableDate(ymd: string): string {
@@ -108,7 +120,7 @@ function formatReadableDate(ymd: string): string {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const diffDays = Math.round((dt.getTime() - today.getTime()) / 86400000);
-  const formatted = dt.toLocaleDateString('en-US', {
+  const formatted = dt.toLocaleDateString(undefined, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -122,6 +134,7 @@ function formatReadableDate(ymd: string): string {
   selector: 'app-root',
   standalone: true,
   imports: [
+    GoNavigationPanelComponent,
     LocationAutocompleteComponent,
     TripMapComponent,
     TripSummaryPanelComponent,
@@ -141,12 +154,22 @@ function formatReadableDate(ymd: string): string {
 })
 export class App implements OnInit, OnDestroy {
   private readonly geo = inject(GeolocationService);
+  private readonly goNav = inject(GoNavigationService);
   private readonly locationIndex = inject(LocationIndexService);
   private readonly routing = inject(RoutingService);
 
   readonly geoState = this.geo.state;
-  readonly stationsLoaded = this.locationIndex.loaded;
-  readonly totalStations = this.locationIndex.totalCount;
+  readonly goSnapshot = this.goNav.snapshot;
+  readonly goFollowUser = this.goNav.followUser;
+  readonly goAudioEnabled = this.goNav.audioEnabled;
+  readonly configLoaded = this.locationIndex.loaded;
+  readonly presets = this.locationIndex.presets;
+  readonly defaultMapCenter = computed<[number, number]>(
+    () => this.locationIndex.appConfig().defaultCenter,
+  );
+  readonly defaultMapZoom = computed<number>(
+    () => this.locationIndex.appConfig().defaultZoom,
+  );
 
   readonly origin = signal<SelectedPlace | null>(null);
   readonly destination = signal<SelectedPlace | null>(null);
@@ -161,14 +184,30 @@ export class App implements OnInit, OnDestroy {
   readonly routeResponse = signal<RouteQueryResponse | null>(null);
   readonly selectedItineraryId = signal<string | null>(null);
   readonly focusedLegId = signal<string | null>(null);
-  readonly panelView = signal<'planner' | 'details'>('planner');
+  readonly panelView = signal<'planner' | 'details' | 'go'>('planner');
   readonly panelCollapsed = signal<boolean>(false);
   readonly isMobilePortrait = signal<boolean>(false);
   readonly sheetTall = signal<boolean>(false);
 
+  readonly flightMode = signal<FlightModePreference>('auto');
+  readonly hasCheckedBag = signal<boolean>(false);
+  readonly trustedTraveler = signal<boolean>(false);
+  readonly flightDrawerOpen = signal<boolean>(false);
+  readonly airportsCatalog = signal<PublicAirportInfo[]>([]);
+  readonly userFlight = signal<UserFlightSpec | null>(null);
+  readonly draftDepIata = signal<string>('YUL');
+  readonly draftArrIata = signal<string>('YVR');
+  readonly draftFlightNumber = signal<string>('');
+  readonly draftFlightTime = signal<string>('12:00');
+  readonly draftDepGate = signal<string>('');
+
   private userModifiedOrigin = false;
+  private autoResumeGo = false;
   private pendingGpsTarget: 'origin' | 'destination' | null = null;
   private routeSub: Subscription | null = null;
+  private nearestSub: Subscription | null = null;
+  private presetSub: Subscription | null = null;
+  private airportsSub: Subscription | null = null;
   private mobileMq: MediaQueryList | null = null;
   private readonly onMobileMqChange = (e: MediaQueryListEvent): void => {
     this.isMobilePortrait.set(e.matches);
@@ -176,6 +215,10 @@ export class App implements OnInit, OnDestroy {
       this.sheetTall.set(false);
     }
   };
+
+  readonly isGoMode = computed(
+    () => this.panelView() === 'go' && this.goNav.isActive(),
+  );
 
   readonly itineraries = computed<Itinerary[]>(
     () => this.routeResponse()?.itineraries ?? [],
@@ -191,57 +234,73 @@ export class App implements OnInit, OnDestroy {
     () => this.origin() !== null || this.destination() !== null,
   );
 
-  constructor() {
+  readonly selectedDraftDepAirport = computed<PublicAirportInfo | null>(() => {
+    const code = this.draftDepIata();
+    return this.airportsCatalog().find((a) => a.iata === code) ?? null;
+  });
 
+  constructor() {
     effect(() => {
       const g = this.geoState();
-      const loaded = this.locationIndex.loaded();
+      if (untracked(() => this.goNav.isActive())) {
+        return;
+      }
       if (g.status !== 'granted' || g.lat === undefined || g.lon === undefined) {
         return;
       }
 
-      const nearest = loaded
-        ? this.locationIndex.findNearestStation(g.lat, g.lon, 50000)
-        : null;
-
-      const currentPlace: SelectedPlace = {
-        kind: 'current_location',
-        label: 'Current Location',
-        subtitle: nearest
-          ? `Near ${nearest.station.name} (${
-              (nearest.distanceM ?? 0) < 1000
-                ? `${nearest.distanceM} m`
-                : `${((nearest.distanceM ?? 0) / 1000).toFixed(1)} km`
-            })`
-          : `${g.lat.toFixed(4)}, ${g.lon.toFixed(4)}`,
-        lat: g.lat,
-        lon: g.lon,
-      };
-
-      if (this.pendingGpsTarget === 'destination') {
+      const lat = g.lat;
+      const lon = g.lon;
+      const target = this.pendingGpsTarget;
+      const curOrig = untracked(() => this.origin());
+      const shouldUpdateOrigin =
+        target === 'origin' ||
+        (!target &&
+          !this.userModifiedOrigin &&
+          (curOrig === null || curOrig.kind === 'current_location'));
+      const shouldUpdateDest = target === 'destination';
+      if (!shouldUpdateOrigin && !shouldUpdateDest) {
+        return;
+      }
+      if (
+        shouldUpdateOrigin &&
+        curOrig &&
+        curOrig.kind === 'current_location' &&
+        Math.abs(curOrig.lat - lat) < 1e-5 &&
+        Math.abs(curOrig.lon - lon) < 1e-5
+      ) {
         this.pendingGpsTarget = null;
-        this.destination.set(currentPlace);
         return;
       }
 
-      const curOrig = untracked(() => this.origin());
-      if (
-        this.pendingGpsTarget === 'origin' ||
-        (!this.userModifiedOrigin &&
-          (curOrig === null || curOrig.kind === 'current_location'))
-      ) {
-        this.pendingGpsTarget = null;
-        if (
-          curOrig &&
-          curOrig.kind === 'current_location' &&
-          curOrig.lat === currentPlace.lat &&
-          curOrig.lon === currentPlace.lon &&
-          curOrig.subtitle === currentPlace.subtitle
-        ) {
-          return;
-        }
-        this.origin.set(currentPlace);
-      }
+      this.pendingGpsTarget = null;
+      this.nearestSub?.unsubscribe();
+      this.nearestSub = this.locationIndex
+        .findNearestStation(lat, lon)
+        .subscribe((nearest) => {
+          const regionTz =
+            nearest?.station.timezone ||
+            this.locationIndex.regionForCoords(lat, lon)?.timezone;
+          const currentPlace: SelectedPlace = {
+            kind: 'current_location',
+            label: 'Current Location',
+            subtitle: nearest
+              ? `Near ${nearest.station.name} (${
+                  (nearest.distanceM ?? 0) < 1000
+                    ? `${nearest.distanceM ?? 0} m`
+                    : `${((nearest.distanceM ?? 0) / 1000).toFixed(1)} km`
+                })`
+              : `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+            lat,
+            lon,
+            timezone: regionTz,
+          };
+          if (shouldUpdateDest) {
+            this.destination.set(currentPlace);
+          } else {
+            this.origin.set(currentPlace);
+          }
+        });
     });
 
     effect(() => {
@@ -249,11 +308,17 @@ export class App implements OnInit, OnDestroy {
       const dest = this.destination();
       const depDate = this.departureDate();
       const depTime = this.departureTime();
+      const fMode = this.flightMode();
+      const checkedBag = this.hasCheckedBag();
+      const trusted = this.trustedTraveler();
+      const uf = this.userFlight();
 
       this.routeSub?.unsubscribe();
       this.routeSub = null;
 
       if (!orig || !dest) {
+        untracked(() => this.goNav.stop());
+        this.autoResumeGo = false;
         this.isRouting.set(false);
         this.routingError.set(null);
         this.routeResponse.set(null);
@@ -263,11 +328,34 @@ export class App implements OnInit, OnDestroy {
         return;
       }
 
+      const resumeGo = this.autoResumeGo;
+      if (!resumeGo) {
+        untracked(() => this.goNav.stop());
+      }
+
       this.isRouting.set(true);
       this.routingError.set(null);
-      this.selectedItineraryId.set(null);
-      this.focusedLegId.set(null);
-      this.panelView.set('planner');
+      const keepDetails = untracked(() => this.panelView()) === 'details' && uf !== null;
+      if (!keepDetails) {
+        this.selectedItineraryId.set(null);
+        this.focusedLegId.set(null);
+      }
+      if (!resumeGo && !keepDetails) {
+        this.panelView.set('planner');
+      }
+
+      const originTz =
+        orig.timezone ||
+        untracked(() =>
+          this.locationIndex.regionForCoords(orig.lat, orig.lon)?.timezone,
+        );
+
+      const flightOptions: FlightQueryOptions = {
+        mode: fMode,
+        hasCheckedBag: checkedBag,
+        trustedTraveler: trusted,
+        userFlight: uf ?? undefined,
+      };
 
       this.routeSub = this.routing
         .queryRoutes({
@@ -283,15 +371,34 @@ export class App implements OnInit, OnDestroy {
             lon: dest.lon,
             stationId: dest.stationId,
           },
-          departureTimeIso: dateTimeInputToIso(depDate, depTime, orig.lon),
+          departureTimeIso: dateTimeInputToIso(depDate, depTime, originTz),
+          flightOptions,
         })
         .subscribe({
           next: (res) => {
             this.routeResponse.set(res);
             this.isRouting.set(false);
+            if (keepDetails && res.itineraries.length > 0) {
+              this.selectedItineraryId.set(res.itineraries[0].id);
+            }
+            if (this.autoResumeGo) {
+              this.autoResumeGo = false;
+              const best = res.itineraries[0];
+              if (best) {
+                this.selectedItineraryId.set(best.id);
+                this.panelView.set('go');
+                this.goNav.start(best);
+              } else {
+                this.goNav.stop();
+                this.panelView.set('planner');
+              }
+            }
           },
           error: (err) => {
             console.error('Route query failed:', err);
+            this.autoResumeGo = false;
+            this.goNav.stop();
+            this.panelView.set('planner');
             this.routeResponse.set(null);
             this.routingError.set(
               'Unable to retrieve routes from the routing backend.',
@@ -309,11 +416,22 @@ export class App implements OnInit, OnDestroy {
       this.mobileMq.addEventListener('change', this.onMobileMqChange);
     }
 
+    this.airportsSub = this.routing.getFlightAirports().subscribe({
+      next: (res) => {
+        this.airportsCatalog.set(res.airports);
+      },
+      error: () => {},
+    });
+
     this.geo.requestCurrentLocation();
   }
 
   ngOnDestroy(): void {
+    this.goNav.stop();
     this.routeSub?.unsubscribe();
+    this.nearestSub?.unsubscribe();
+    this.presetSub?.unsubscribe();
+    this.airportsSub?.unsubscribe();
     this.mobileMq?.removeEventListener('change', this.onMobileMqChange);
   }
 
@@ -338,22 +456,32 @@ export class App implements OnInit, OnDestroy {
   onUseCurrentLocation(target: 'origin' | 'destination'): void {
     const g = this.geoState();
     if (g.status === 'granted' && g.lat !== undefined && g.lon !== undefined) {
-      const nearest = this.locationIndex.findNearestStation(g.lat, g.lon, 50000);
-      const place: SelectedPlace = {
-        kind: 'current_location',
-        label: 'Current Location',
-        subtitle: nearest
-          ? `Near ${nearest.station.name}`
-          : `${g.lat.toFixed(4)}, ${g.lon.toFixed(4)}`,
-        lat: g.lat,
-        lon: g.lon,
-      };
-      if (target === 'origin') {
-        this.userModifiedOrigin = false;
-        this.origin.set(place);
-      } else {
-        this.destination.set(place);
-      }
+      const lat = g.lat;
+      const lon = g.lon;
+      this.nearestSub?.unsubscribe();
+      this.nearestSub = this.locationIndex
+        .findNearestStation(lat, lon)
+        .subscribe((nearest) => {
+          const regionTz =
+            nearest?.station.timezone ||
+            this.locationIndex.regionForCoords(lat, lon)?.timezone;
+          const place: SelectedPlace = {
+            kind: 'current_location',
+            label: 'Current Location',
+            subtitle: nearest
+              ? `Near ${nearest.station.name}`
+              : `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+            lat,
+            lon,
+            timezone: regionTz,
+          };
+          if (target === 'origin') {
+            this.userModifiedOrigin = false;
+            this.origin.set(place);
+          } else {
+            this.destination.set(place);
+          }
+        });
     } else {
       this.pendingGpsTarget = target;
       if (target === 'origin') this.userModifiedOrigin = false;
@@ -362,6 +490,10 @@ export class App implements OnInit, OnDestroy {
   }
 
   retryGeolocation(): void {
+    if (this.isGoMode()) {
+      this.geo.startWatching();
+      return;
+    }
     this.pendingGpsTarget = 'origin';
     this.userModifiedOrigin = false;
     this.geo.requestCurrentLocation();
@@ -420,41 +552,121 @@ export class App implements OnInit, OnDestroy {
     this.departureTime.set(currentLocalTimeInput());
   }
 
-  applyPresetRoute(originQuery: string, destQuery: string): void {
-    const origHit = this.locationIndex.search(originQuery, undefined, 1)[0];
-    const destHit = this.locationIndex.search(destQuery, undefined, 1)[0];
-    if (!origHit || !destHit) return;
-    this.userModifiedOrigin = true;
-    this.origin.set({
-      kind: 'station',
-      label: origHit.station.name,
-      subtitle: origHit.station.modes.join(' · ') || 'Transit stop',
-      lat: origHit.station.lat,
-      lon: origHit.station.lon,
-      stationId: origHit.station.id,
-      didok: origHit.station.didok,
-      modes: origHit.station.modes,
-    });
-    this.destination.set({
-      kind: 'station',
-      label: destHit.station.name,
-      subtitle: destHit.station.modes.join(' · ') || 'Transit stop',
-      lat: destHit.station.lat,
-      lon: destHit.station.lon,
-      stationId: destHit.station.id,
-      didok: destHit.station.didok,
-      modes: destHit.station.modes,
+  applyPresetRoute(preset: RegionPreset): void {
+    this.presetSub?.unsubscribe();
+    this.presetSub = forkJoin({
+      origHits: this.locationIndex.searchStations(preset.origin, undefined, 1),
+      destHits: this.locationIndex.searchStations(preset.destination, undefined, 1),
+    }).subscribe(({ origHits, destHits }) => {
+      const origHit = origHits[0];
+      const destHit = destHits[0];
+      if (!origHit || !destHit) return;
+      this.userModifiedOrigin = true;
+      this.origin.set({
+        kind: 'station',
+        label: origHit.station.name,
+        subtitle: origHit.station.modes.join(' · ') || 'Transit stop',
+        lat: origHit.station.lat,
+        lon: origHit.station.lon,
+        stationId: origHit.station.id,
+        regionId: origHit.station.regionId,
+        timezone: origHit.station.timezone,
+        modes: origHit.station.modes,
+      });
+      this.destination.set({
+        kind: 'station',
+        label: destHit.station.name,
+        subtitle: destHit.station.modes.join(' · ') || 'Transit stop',
+        lat: destHit.station.lat,
+        lon: destHit.station.lon,
+        stationId: destHit.station.id,
+        regionId: destHit.station.regionId,
+        timezone: destHit.station.timezone,
+        modes: destHit.station.modes,
+      });
     });
   }
 
   selectItinerary(itinerary: Itinerary): void {
+    this.goNav.stop();
     this.selectedItineraryId.set(itinerary.id);
     this.focusedLegId.set(null);
     this.panelView.set('details');
     this.panelCollapsed.set(false);
   }
 
+  startGoMode(): void {
+    const trip = this.selectedItinerary();
+    if (!trip) return;
+    this.focusedLegId.set(null);
+    this.goNav.start(trip);
+    this.panelView.set('go');
+    this.panelCollapsed.set(false);
+  }
+
+  endGoMode(): void {
+    this.autoResumeGo = false;
+    this.goNav.stop();
+    this.focusedLegId.set(null);
+    this.panelView.set(this.selectedItinerary() ? 'details' : 'planner');
+  }
+
+  rerouteFromLivePosition(): void {
+    const pos = this.goNav.activePosition();
+    const g = this.geoState();
+    const lat = pos?.lat ?? g.lat;
+    const lon = pos?.lon ?? g.lon;
+    if (lat === undefined || lon === undefined) return;
+    this.autoResumeGo = true;
+    this.userModifiedOrigin = true;
+    const tz = this.locationIndex.regionForCoords(lat, lon)?.timezone;
+    this.departureDate.set(currentLocalDateInput());
+    this.departureTime.set(currentLocalTimeInput());
+    this.origin.set({
+      kind: 'current_location',
+      label: 'Current Location',
+      subtitle: `${lat.toFixed(4)}, ${lon.toFixed(4)}`,
+      lat,
+      lon,
+      timezone: tz,
+    });
+  }
+
+  onGoFollowChanged(follow: boolean): void {
+    this.goNav.setFollowUser(follow);
+  }
+
+  toggleGoFollow(): void {
+    this.goNav.toggleFollowUser();
+  }
+
+  toggleGoAudio(): void {
+    this.goNav.toggleAudio();
+  }
+
+  startGoSimulation(): void {
+    this.goNav.startSimulation();
+  }
+
+  toggleGoSimPlay(): void {
+    this.goNav.toggleSimPlay();
+  }
+
+  scrubGoSimulation(ratio: number): void {
+    this.goNav.scrubSimulation(ratio);
+  }
+
+  exitGoSimulation(): void {
+    this.goNav.exitSimulation();
+  }
+
+  onGoFocusLeg(legId: string): void {
+    this.goNav.setFollowUser(false);
+    this.onLegFocused(legId);
+  }
+
   returnToPlanner(): void {
+    this.goNav.stop();
     this.panelView.set('planner');
     this.focusedLegId.set(null);
   }
@@ -478,6 +690,119 @@ export class App implements OnInit, OnDestroy {
     if (legId !== null && this.isMobilePortrait() && this.sheetTall()) {
       this.sheetTall.set(false);
     }
+  }
+
+  setFlightMode(mode: FlightModePreference): void {
+    this.flightMode.set(mode);
+    if (mode === 'off') {
+      this.userFlight.set(null);
+      this.flightDrawerOpen.set(false);
+    }
+  }
+
+  toggleCheckedBag(): void {
+    this.hasCheckedBag.update((v) => !v);
+  }
+
+  toggleTrustedTraveler(): void {
+    this.trustedTraveler.update((v) => !v);
+  }
+
+  toggleFlightDrawer(): void {
+    const next = !this.flightDrawerOpen();
+    this.flightDrawerOpen.set(next);
+    if (next) {
+      const aps = this.airportsCatalog();
+      const orig = this.origin();
+      const dest = this.destination();
+      if (orig && aps.length > 0) {
+        const nearestDep = this.nearestAirportCode(orig.lat, orig.lon, aps);
+        if (nearestDep) this.draftDepIata.set(nearestDep);
+      }
+      if (dest && aps.length > 0) {
+        const nearestArr = this.nearestAirportCode(dest.lat, dest.lon, aps);
+        if (nearestArr && nearestArr !== this.draftDepIata()) {
+          this.draftArrIata.set(nearestArr);
+        }
+      }
+    }
+  }
+
+  onDraftDepChange(event: Event): void {
+    this.draftDepIata.set((event.target as HTMLSelectElement).value);
+  }
+
+  onDraftArrChange(event: Event): void {
+    this.draftArrIata.set((event.target as HTMLSelectElement).value);
+  }
+
+  onDraftFlightNumberChange(event: Event): void {
+    this.draftFlightNumber.set((event.target as HTMLInputElement).value);
+  }
+
+  onDraftFlightTimeChange(event: Event): void {
+    this.draftFlightTime.set((event.target as HTMLInputElement).value);
+  }
+
+  onDraftDepGateChange(event: Event): void {
+    this.draftDepGate.set((event.target as HTMLInputElement).value);
+  }
+
+  applyUserFlight(event: Event): void {
+    event.preventDefault();
+    const depCode = this.draftDepIata().trim().toUpperCase();
+    const arrCode = this.draftArrIata().trim().toUpperCase();
+    if (!depCode || !arrCode || depCode === arrCode) return;
+    const depAp = this.airportsCatalog().find((a) => a.iata === depCode);
+    const depIso = dateTimeInputToIso(
+      this.departureDate(),
+      this.draftFlightTime() || this.departureTime(),
+      depAp?.timezone,
+    );
+    this.flightMode.set('prefer');
+    this.userFlight.set({
+      departureIata: depCode,
+      arrivalIata: arrCode,
+      flightNumber: this.draftFlightNumber().trim() || undefined,
+      departureTimeIso: depIso,
+      departureGate: this.draftDepGate().trim() || undefined,
+    });
+    this.flightDrawerOpen.set(false);
+  }
+
+  clearUserFlight(): void {
+    this.userFlight.set(null);
+    this.draftFlightNumber.set('');
+    this.draftDepGate.set('');
+    this.flightDrawerOpen.set(false);
+  }
+
+  onGatePinned(pin: GatePinRequest): void {
+    const existing = this.userFlight();
+    this.flightMode.set('prefer');
+    this.userFlight.set({
+      departureIata: pin.departureIata,
+      arrivalIata: pin.arrivalIata,
+      flightNumber: pin.flightNumber ?? existing?.flightNumber,
+      departureTimeIso: pin.departureTimeIso,
+      arrivalTimeIso: pin.arrivalTimeIso,
+      departureGate: pin.gate,
+    });
+  }
+
+  private nearestAirportCode(
+    lat: number,
+    lon: number,
+    airports: PublicAirportInfo[],
+  ): string | null {
+    let best: { iata: string; d: number } | null = null;
+    for (const ap of airports) {
+      const d = Math.hypot(ap.lat - lat, (ap.lon - lon) * Math.cos((lat * Math.PI) / 180));
+      if (!best || d < best.d) {
+        best = { iata: ap.iata, d };
+      }
+    }
+    return best?.iata ?? null;
   }
 
   buildPearlNodes(trip: Itinerary): PearlNodeSpec[] {
@@ -532,6 +857,10 @@ export class App implements OnInit, OnDestroy {
       case 'cable_car':
       case 'funicular':
         return 'cable-car-profile-small';
+      case 'flight':
+        return 'airplane-small';
+      case 'airport_process':
+        return 'suitcase-small';
       default:
         return 'train-small';
     }
@@ -587,22 +916,19 @@ export class App implements OnInit, OnDestroy {
   tripZonesChip(trip: Itinerary): string {
     const zones = trip.ticketing?.zones ?? [];
     if (zones.length === 0) return '';
-    if (zones[0] === 'Direct Traffic') {
-      return 'Direct Traffic';
-    }
     if (zones.every((z) => z.startsWith('Zone '))) {
       const letters = zones.map((z) => z.slice(5));
       return letters.length === 1 ? `Zone ${letters[0]}` : `Zones ${letters.join('+')}`;
     }
     const firstPrefix = zones[0].split(' ')[0];
-    if (zones.every((z) => z.startsWith(`${firstPrefix} `))) {
+    if (zones.length > 1 && zones.every((z) => z.startsWith(`${firstPrefix} `))) {
       const nums = zones.map((z) => z.slice(firstPrefix.length + 1));
       if (nums.length <= 3) {
         return `${firstPrefix} ${nums.join('+')}`;
       }
       return `${firstPrefix} ${nums.length} zones`;
     }
-    return zones.slice(0, 2).join(' + ');
+    return zones[0];
   }
 
   formatFare(trip: Itinerary): string {
@@ -612,9 +938,9 @@ export class App implements OnInit, OnDestroy {
       const prefix = ticket.isEstimate ? '~' : '';
       return `${prefix}${ticket.currency} ${ticket.regularFare.toFixed(2)}`;
     }
-    if (trip.fareEstimateChf <= 0) return '';
-    const lon = trip.legs[0]?.from.lon ?? 8.5;
-    const currency = lon < -20 ? 'CAD' : 'CHF';
-    return `${currency} ${trip.fareEstimateChf.toFixed(2)}`;
+    if (trip.fareEstimate > 0 && trip.fareCurrency) {
+      return `${trip.fareCurrency} ${trip.fareEstimate.toFixed(2)}`;
+    }
+    return '';
   }
 }

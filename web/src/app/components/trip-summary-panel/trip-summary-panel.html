@@ -46,8 +46,8 @@
     @if (itinerary().ticketing; as ticket) {
       @if (ticket.zones.length > 0) {
         <div class="summary-zones-strip" aria-label="Fare zones">
-          @for (zone of ticket.zones; track zone) {
-            <span class="zone-pill" [class]="zonePillClass(zone)">{{ zone }}</span>
+          @for (zone of ticket.zones; track zone; let i = $index) {
+            <span class="zone-pill" [class]="zonePillClass(ticket, i)">{{ zone }}</span>
           }
           <span class="summary-zones-product">{{ ticket.productName }}</span>
         </div>
@@ -117,6 +117,73 @@
               {{ formatLegMeta(leg) }}
             </div>
 
+            @if (leg.flightMeta; as fm) {
+              <div class="flight-meta-card" (click)="$event.stopPropagation()">
+                <div class="flight-pills-row">
+                  <span class="flight-pill flight-pill--source">{{ flightScheduleBadge(fm) }}</span>
+                  <span
+                    class="flight-pill"
+                    [class.flight-pill--gate-live]="fm.departureGate"
+                  >
+                    {{ flightGateBadge(fm) }}
+                  </span>
+                  @if (fm.usPreclearance) {
+                    <span class="flight-pill flight-pill--preclearance">US Preclearance</span>
+                  }
+                  @if (fm.co2KgEstimate) {
+                    <span class="flight-pill tabular-nums">~{{ fm.co2KgEstimate }} kg CO₂</span>
+                  }
+                </div>
+
+                @if (fm.alerts && fm.alerts.length > 0) {
+                  <div class="flight-alerts-box" role="alert">
+                    @for (al of fm.alerts; track al.iata + al.summary) {
+                      <div class="flight-alert-item">
+                        <strong>{{ al.iata }}</strong> · {{ al.summary }}
+                        <span class="flight-alert-src">({{ al.source }})</span>
+                      </div>
+                    }
+                  </div>
+                }
+
+                @if (fm.departureWeather || fm.arrivalWeather) {
+                  <div class="flight-weather-row tabular-nums">
+                    @if (fm.departureWeather; as dw) {
+                      <span>{{ fm.departureIata }}: {{ formatWeather(dw) }}</span>
+                    }
+                    @if (fm.arrivalWeather; as aw) {
+                      <span>{{ fm.arrivalIata }}: {{ formatWeather(aw) }}</span>
+                    }
+                  </div>
+                }
+
+                <div class="flight-actions-row">
+                  <form class="gate-pin-form" (submit)="submitGatePin(leg, $event)">
+                    <input
+                      type="text"
+                      class="gate-pin-input"
+                      maxlength="12"
+                      placeholder="Pin gate (e.g. C52)"
+                      aria-label="Pin departure gate on map"
+                      [value]="gateDrafts()[leg.id] ?? fm.departureGate ?? ''"
+                      (input)="onGateInput(leg.id, $event)"
+                    />
+                    <button type="submit" class="gate-pin-btn">Pin Gate</button>
+                  </form>
+                  <a
+                    class="flight-fids-link"
+                    [href]="fm.departureFidsUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {{ fm.departureIata }} Live Board ↗
+                  </a>
+                </div>
+
+                <div class="flight-source-note">{{ fm.dataSource }}</div>
+              </div>
+            }
+
             @if (leg.intermediateStops.length > 0) {
               <button
                 type="button"
@@ -177,9 +244,9 @@
       }
     }
 
-    @if (itinerary().ticketing; as ticket) {
+    @for (ticket of ticketingCards(); track ticket.authority + ticket.productName + $index; let firstCard = $first) {
       <section
-        id="trip-ticketing-card"
+        [id]="firstCard ? 'trip-ticketing-card' : 'trip-ticketing-card-' + $index"
         class="ticket-card"
         aria-label="Ticket, zones, and payment"
       >
@@ -206,8 +273,8 @@
             <div class="ticket-meta-value">
               @if (ticket.zones.length > 0) {
                 <div class="ticket-zones-list">
-                  @for (zone of ticket.zones; track zone) {
-                    <span class="zone-pill" [class]="zonePillClass(zone)">{{ zone }}</span>
+                  @for (zone of ticket.zones; track zone; let i = $index) {
+                    <span class="zone-pill" [class]="zonePillClass(ticket, i)">{{ zone }}</span>
                   }
                 </div>
               } @else {

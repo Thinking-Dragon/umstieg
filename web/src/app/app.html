@@ -9,9 +9,14 @@
     [panelCollapsed]="panelCollapsed()"
     [isMobilePortrait]="isMobilePortrait()"
     [sheetTall]="sheetTall()"
+    [defaultCenter]="defaultMapCenter()"
+    [defaultZoom]="defaultMapZoom()"
+    [goSnapshot]="goSnapshot()"
+    [followUser]="goFollowUser()"
     (legClicked)="onLegFocused($event)"
     (itineraryClicked)="selectItinerary($event)"
     (locateClicked)="retryGeolocation()"
+    (followUserChanged)="onGoFollowChanged($event)"
   />
 
   @if (panelCollapsed()) {
@@ -19,23 +24,43 @@
       id="panel-expand-btn"
       type="button"
       class="expand-pill"
+      [class.expand-pill--go]="isGoMode()"
+      [class.expand-pill--alert]="isGoMode() && goSnapshot()?.urgency === 'alert'"
       aria-label="Expand route panel"
       title="Expand route panel"
       (click)="expandPanel()"
     >
-      <sbb-clock class="expand-clock" aria-hidden="true"></sbb-clock>
-      @if (selectedItinerary(); as trip) {
+      @if (isGoMode() && goSnapshot(); as snap) {
+        <span
+          class="expand-go-dot"
+          [class.expand-go-dot--sim]="snap.simulated"
+          aria-hidden="true"
+        ></span>
         <span class="expand-label">
-          <strong>{{ origin()?.label || 'Origin' }} &rarr; {{ destination()?.label || 'Destination' }}</strong>
+          <strong>{{ snap.headline }}</strong>
           <span class="expand-sub tabular-nums">
-            {{ formatTime(trip.departureTimeIso) }} &rarr; {{ formatTime(trip.arrivalTimeIso) }} · {{ formatDuration(trip.totalDurationSec) }}
+            @if (snap.phase === 'arrived') {
+              Destination reached
+            } @else {
+              {{ formatDuration(snap.remainingDurationSec) }} left &middot; ETA {{ formatTime(snap.etaIso) }}
+            }
           </span>
         </span>
       } @else {
-        <span class="expand-label">
-          <strong>Umstieg</strong>
-          <span class="expand-sub">Plan a route</span>
-        </span>
+        <sbb-clock class="expand-clock" aria-hidden="true"></sbb-clock>
+        @if (selectedItinerary(); as trip) {
+          <span class="expand-label">
+            <strong>{{ origin()?.label || 'Origin' }} &rarr; {{ destination()?.label || 'Destination' }}</strong>
+            <span class="expand-sub tabular-nums">
+              {{ formatTime(trip.departureTimeIso) }} &rarr; {{ formatTime(trip.arrivalTimeIso) }} · {{ formatDuration(trip.totalDurationSec) }}
+            </span>
+          </span>
+        } @else {
+          <span class="expand-label">
+            <strong>Umstieg</strong>
+            <span class="expand-sub">Plan a route</span>
+          </span>
+        }
       }
       <sbb-icon
         [name]="isMobilePortrait() ? 'chevron-small-up-small' : 'chevron-small-right-small'"
@@ -46,6 +71,7 @@
     <section
       class="planner-panel"
       [class.planner-panel--details]="panelView() === 'details' && selectedItinerary() !== null"
+      [class.planner-panel--go]="isGoMode()"
       [class.planner-panel--tall]="sheetTall()"
       aria-label="Route planner"
     >
@@ -61,6 +87,29 @@
         </button>
       }
 
+      @if (isGoMode() && selectedItinerary(); as trip) {
+        @if (goSnapshot(); as snap) {
+          <app-go-navigation-panel
+            [itinerary]="trip"
+            [snapshot]="snap"
+            [geoState]="geoState()"
+            [followUser]="goFollowUser()"
+            [audioEnabled]="goAudioEnabled()"
+            [isMobilePortrait]="isMobilePortrait()"
+            (endGo)="endGoMode()"
+            (collapsePanel)="collapsePanel()"
+            (toggleFollow)="toggleGoFollow()"
+            (toggleAudio)="toggleGoAudio()"
+            (retryGps)="retryGeolocation()"
+            (rerouteFromPosition)="rerouteFromLivePosition()"
+            (startSimulation)="startGoSimulation()"
+            (toggleSimPlay)="toggleGoSimPlay()"
+            (scrubSimulation)="scrubGoSimulation($event)"
+            (exitSimulation)="exitGoSimulation()"
+            (focusLeg)="onGoFocusLeg($event)"
+          />
+        }
+      } @else {
       <header class="planner-header">
         @if (panelView() === 'details' && selectedItinerary(); as trip) {
           <div class="details-nav-left">
@@ -85,6 +134,20 @@
         }
 
         <div class="header-actions">
+          @if (panelView() === 'details' && selectedItinerary()) {
+            <button
+              id="go-start-btn"
+              type="button"
+              class="go-start-btn"
+              aria-label="Start live Go navigation"
+              (click)="startGoMode()"
+            >
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <polygon points="3 11 22 2 13 21 11 13 3 11"></polygon>
+              </svg>
+              <span>Go</span>
+            </button>
+          }
           <sbb-mini-button
             id="panel-collapse-btn"
             [iconName]="isMobilePortrait() ? 'chevron-small-down-small' : 'chevron-small-left-small'"
@@ -100,6 +163,7 @@
           [itinerary]="trip"
           [focusedLegId]="focusedLegId()"
           (legSelected)="onLegFocused($event)"
+          (gatePinned)="onGatePinned($event)"
         />
       } @else {
         <div class="search-card">
@@ -194,6 +258,146 @@
             </button>
           </div>
         </div>
+
+        <div class="flight-bar">
+          <div class="flight-mode-group" role="group" aria-label="Flight routing mode">
+            <button
+              id="flight-mode-auto"
+              type="button"
+              class="flight-mode-btn"
+              [class.flight-mode-btn--active]="flightMode() === 'auto'"
+              (click)="setFlightMode('auto')"
+            >
+              Auto
+            </button>
+            <button
+              id="flight-mode-off"
+              type="button"
+              class="flight-mode-btn"
+              [class.flight-mode-btn--active]="flightMode() === 'off'"
+              (click)="setFlightMode('off')"
+            >
+              Ground
+            </button>
+            <button
+              id="flight-mode-prefer"
+              type="button"
+              class="flight-mode-btn"
+              [class.flight-mode-btn--active]="flightMode() === 'prefer'"
+              (click)="setFlightMode('prefer')"
+            >
+              <sbb-icon name="airplane-small" class="flight-btn-icon"></sbb-icon>
+              <span>Flights</span>
+            </button>
+          </div>
+
+          <button
+            id="my-flight-toggle-btn"
+            type="button"
+            class="my-flight-pill"
+            [class.my-flight-pill--active]="userFlight() !== null || flightDrawerOpen()"
+            (click)="toggleFlightDrawer()"
+          >
+            @if (userFlight(); as uf) {
+              <span>{{ uf.flightNumber || (uf.departureIata + '→' + uf.arrivalIata) }}</span>
+            } @else {
+              <span>+ My Flight</span>
+            }
+          </button>
+        </div>
+
+        @if (flightDrawerOpen()) {
+          <form class="my-flight-drawer" (submit)="applyUserFlight($event)">
+            <div class="my-flight-row">
+              <label class="my-flight-field">
+                <span>From Airport</span>
+                <select
+                  id="my-flight-dep-select"
+                  [value]="draftDepIata()"
+                  (change)="onDraftDepChange($event)"
+                >
+                  @for (ap of airportsCatalog(); track ap.iata) {
+                    <option [value]="ap.iata">{{ ap.iata }} · {{ ap.city }}</option>
+                  }
+                </select>
+              </label>
+              <label class="my-flight-field">
+                <span>To Airport</span>
+                <select
+                  id="my-flight-arr-select"
+                  [value]="draftArrIata()"
+                  (change)="onDraftArrChange($event)"
+                >
+                  @for (ap of airportsCatalog(); track ap.iata) {
+                    <option [value]="ap.iata">{{ ap.iata }} · {{ ap.city }}</option>
+                  }
+                </select>
+              </label>
+            </div>
+
+            <div class="my-flight-row my-flight-row--triple">
+              <label class="my-flight-field">
+                <span>Flight #</span>
+                <input
+                  id="my-flight-num-input"
+                  type="text"
+                  placeholder="AC 305"
+                  [value]="draftFlightNumber()"
+                  (input)="onDraftFlightNumberChange($event)"
+                />
+              </label>
+              <label class="my-flight-field">
+                <span>Takeoff</span>
+                <input
+                  id="my-flight-time-input"
+                  type="time"
+                  [value]="draftFlightTime()"
+                  (change)="onDraftFlightTimeChange($event)"
+                />
+              </label>
+              <label class="my-flight-field">
+                <span>Gate (OSM)</span>
+                <input
+                  id="my-flight-gate-input"
+                  type="text"
+                  [placeholder]="selectedDraftDepAirport()?.sampleGates?.[0] || 'C52'"
+                  [value]="draftDepGate()"
+                  (input)="onDraftDepGateChange($event)"
+                />
+              </label>
+            </div>
+
+            <div class="my-flight-prefs">
+              <button
+                type="button"
+                class="flight-pref-chip"
+                [class.flight-pref-chip--on]="hasCheckedBag()"
+                (click)="toggleCheckedBag()"
+              >
+                Checked Bag
+              </button>
+              <button
+                type="button"
+                class="flight-pref-chip"
+                [class.flight-pref-chip--on]="trustedTraveler()"
+                (click)="toggleTrustedTraveler()"
+              >
+                NEXUS / FastTrack
+              </button>
+            </div>
+
+            <div class="my-flight-actions">
+              @if (userFlight()) {
+                <button type="button" class="my-flight-clear-btn" (click)="clearUserFlight()">
+                  Clear
+                </button>
+              }
+              <button id="my-flight-apply-btn" type="submit" class="my-flight-apply-btn">
+                Apply Flight
+              </button>
+            </div>
+          </form>
+        }
 
         <sbb-divider></sbb-divider>
 
@@ -307,36 +511,25 @@
           } @else {
             <div class="empty-state">
               <p class="empty-copy">
-                Search any stop in Switzerland or Greater Montreal, or try a connection:
+                Search any transit stop, store, or neighborhood, or try a route:
               </p>
-              @if (stationsLoaded()) {
+              @if (configLoaded() && presets().length > 0) {
                 <div class="preset-routes">
-                  <button
-                    type="button"
-                    class="preset-chip"
-                    (click)="applyPresetRoute('Station Angrignon', 'Station Brossard')"
-                  >
-                    Angrignon &rarr; Brossard
-                  </button>
-                  <button
-                    type="button"
-                    class="preset-chip"
-                    (click)="applyPresetRoute('Station Berri-UQAM', 'YUL Aéroport Montréal-Trudeau')"
-                  >
-                    Berri-UQAM &rarr; YUL Airport
-                  </button>
-                  <button
-                    type="button"
-                    class="preset-chip"
-                    (click)="applyPresetRoute('Zürich HB', 'Bern')"
-                  >
-                    Zürich HB &rarr; Bern
-                  </button>
+                  @for (preset of presets(); track preset.label) {
+                    <button
+                      type="button"
+                      class="preset-chip"
+                      (click)="applyPresetRoute(preset)"
+                    >
+                      {{ preset.label }}
+                    </button>
+                  }
                 </div>
               }
             </div>
           }
         </div>
+      }
       }
     </section>
   }

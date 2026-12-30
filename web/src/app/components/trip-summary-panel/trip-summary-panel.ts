@@ -3,12 +3,23 @@ import { SbbChipLabel } from '@sbb-esta/lyne-angular/chip-label';
 import { SbbIcon } from '@sbb-esta/lyne-angular/icon';
 import { SbbJourneyHeader } from '@sbb-esta/lyne-angular/journey-header';
 import {
+  AirportWeatherSummary,
+  FlightLegMeta,
   Itinerary,
   LegMode,
   TicketingInfo,
   TransferSegment,
   TripLeg,
 } from '../../models/routing.model';
+
+export interface GatePinRequest {
+  departureIata: string;
+  arrivalIata: string;
+  departureTimeIso: string;
+  arrivalTimeIso: string;
+  gate: string;
+  flightNumber?: string;
+}
 
 function parseIsoDateParts(iso: string): { date: string; time: string } | null {
   const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso);
@@ -24,7 +35,7 @@ function formatCalendarDate(ymd: string): string {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const diffDays = Math.round((dt.getTime() - today.getTime()) / 86400000);
-  const formatted = dt.toLocaleDateString('en-US', {
+  const formatted = dt.toLocaleDateString(undefined, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
@@ -39,7 +50,7 @@ function formatShortMonthDay(ymd: string): string {
   if (!m) return ymd;
   const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
   if (Number.isNaN(dt.getTime())) return ymd;
-  return dt.toLocaleDateString('en-US', {
+  return dt.toLocaleDateString(undefined, {
     month: 'short',
     day: 'numeric',
   });
@@ -57,8 +68,10 @@ export class TripSummaryPanelComponent {
   readonly focusedLegId = input<string | null>(null);
 
   readonly legSelected = output<string | null>();
+  readonly gatePinned = output<GatePinRequest>();
 
   readonly expandedLegs = signal<Record<string, boolean>>({});
+  readonly gateDrafts = signal<Record<string, string>>({});
 
   readonly originLabel = computed(() => {
     const legs = this.itinerary().legs;
@@ -79,6 +92,14 @@ export class TripSummaryPanelComponent {
     return it.ticketing?.travelDate ?? '';
   });
 
+  readonly ticketingCards = computed<TicketingInfo[]>(() => {
+    const it = this.itinerary();
+    if (it.ticketingSegments && it.ticketingSegments.length > 0) {
+      return it.ticketingSegments;
+    }
+    return it.ticketing ? [it.ticketing] : [];
+  });
+
   readonly summaryFacts = computed(() => {
     const it = this.itinerary();
     const parts: string[] = [];
@@ -96,10 +117,8 @@ export class TripSummaryPanelComponent {
     if (ticket && ticket.regularFare > 0) {
       const prefix = ticket.isEstimate ? '~' : '';
       parts.push(`${prefix}${ticket.currency} ${ticket.regularFare.toFixed(2)}`);
-    } else if (it.fareEstimateChf > 0) {
-      const lon = it.legs[0]?.from.lon ?? 8.5;
-      const currency = lon < -20 ? 'CAD' : 'CHF';
-      parts.push(`${currency} ${it.fareEstimateChf.toFixed(2)}`);
+    } else if (it.fareEstimate > 0 && it.fareCurrency) {
+      parts.push(`${it.fareCurrency} ${it.fareEstimate.toFixed(2)}`);
     }
     return parts.join(' · ');
   });
@@ -121,6 +140,64 @@ export class TripSummaryPanelComponent {
     event.stopPropagation();
     const cur = this.expandedLegs();
     this.expandedLegs.set({ ...cur, [legId]: !cur[legId] });
+  }
+
+  onGateInput(legId: string, event: Event): void {
+    const val = (event.target as HTMLInputElement).value;
+    this.gateDrafts.update((m) => ({ ...m, [legId]: val }));
+  }
+
+  submitGatePin(leg: TripLeg, event: Event): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const meta = leg.flightMeta;
+    if (!meta) return;
+    const raw = (this.gateDrafts()[leg.id] ?? meta.departureGate ?? '').trim();
+    if (!raw) return;
+    this.gatePinned.emit({
+      departureIata: meta.departureIata,
+      arrivalIata: meta.arrivalIata,
+      departureTimeIso: leg.from.timeIso,
+      arrivalTimeIso: leg.to.timeIso,
+      gate: raw,
+      flightNumber: meta.flightNumber,
+    });
+  }
+
+  flightGateBadge(meta: FlightLegMeta): string {
+    if (meta.departureGate) {
+      const prefix = meta.departureTerminal ? `T${meta.departureTerminal} · ` : '';
+      const pin = meta.departureGateCoord ? ' (OSM)' : '';
+      return `${prefix}Gate ${meta.departureGate}${pin}`;
+    }
+    if (meta.departureTerminal) {
+      return `Terminal ${meta.departureTerminal} · Gate TBD`;
+    }
+    return 'Gate TBD · Check live board';
+  }
+
+  flightScheduleBadge(meta: FlightLegMeta): string {
+    if (meta.scheduleKind === 'live_connector') return 'Live Connector';
+    if (meta.scheduleKind === 'user_flight') return 'My Flight';
+    return 'Estimated Corridor';
+  }
+
+  formatWeather(wx: AirportWeatherSummary | undefined): string {
+    if (!wx) return '';
+    const parts: string[] = [];
+    if (wx.tempC !== undefined && wx.tempC !== null) {
+      parts.push(`${Math.round(wx.tempC)}°C`);
+    }
+    if (wx.weatherText) {
+      parts.push(wx.weatherText);
+    }
+    if (wx.flightCategory) {
+      parts.push(wx.flightCategory);
+    }
+    if (wx.windKt !== undefined && wx.windKt !== null) {
+      parts.push(`${wx.windKt}kt`);
+    }
+    return parts.join(' · ');
   }
 
   formatLegMeta(leg: TripLeg): string {
@@ -147,7 +224,7 @@ export class TripSummaryPanelComponent {
 
   formatTicketPrice(ticket: TicketingInfo): string {
     if (ticket.regularFare <= 0) {
-      return 'Free';
+      return ticket.authority.startsWith('Air Corridor') ? 'Airline fare' : 'Free';
     }
     const prefix = ticket.isEstimate ? '~' : '';
     return `${prefix}${ticket.currency} ${ticket.regularFare.toFixed(2)}`;
@@ -174,13 +251,23 @@ export class TripSummaryPanelComponent {
     return `${formatShortMonthDay(start.date)}, ${start.time} → ${formatShortMonthDay(end.date)}, ${end.time}`;
   }
 
-  zonePillClass(zone: string): string {
-    const z = zone.trim().toLowerCase();
-    if (z === 'zone a') return 'zone-pill--a';
-    if (z === 'zone b') return 'zone-pill--b';
-    if (z === 'zone c') return 'zone-pill--c';
-    if (z === 'zone d') return 'zone-pill--d';
-    return 'zone-pill--ch';
+  zonePillClass(ticket: TicketingInfo, idx: number): string {
+    const tone = ticket.zoneTones?.[idx];
+    switch (tone) {
+      case 'blue':
+      case 'sky':
+        return 'zone-pill--blue';
+      case 'teal':
+        return 'zone-pill--teal';
+      case 'amber':
+        return 'zone-pill--amber';
+      case 'purple':
+        return 'zone-pill--purple';
+      case 'red':
+        return 'zone-pill--red';
+      default:
+        return 'zone-pill--neutral';
+    }
   }
 
   modeIcon(mode: LegMode): string {
@@ -198,6 +285,10 @@ export class TripSummaryPanelComponent {
       case 'cable_car':
       case 'funicular':
         return 'cable-car-profile-small';
+      case 'flight':
+        return 'airplane-small';
+      case 'airport_process':
+        return 'suitcase-small';
       default:
         return 'train-small';
     }
