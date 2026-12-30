@@ -9,7 +9,31 @@ export type LegMode =
   | 'ferry'
   | 'cable_car'
   | 'funicular'
-  | 'shared_bike';
+  | 'shared_bike'
+  | 'flight'
+  | 'airport_process';
+
+export type FlightModePreference = 'auto' | 'off' | 'prefer';
+
+export interface UserFlightSpec {
+  departureIata: string;
+  arrivalIata: string;
+  flightNumber?: string;
+  airlineName?: string;
+  departureTimeIso: string;
+  arrivalTimeIso?: string;
+  departureTerminal?: string;
+  departureGate?: string;
+  arrivalTerminal?: string;
+  arrivalGate?: string;
+}
+
+export interface FlightQueryOptions {
+  mode: FlightModePreference;
+  hasCheckedBag?: boolean;
+  trustedTraveler?: boolean;
+  userFlight?: UserFlightSpec;
+}
 
 export interface RouteEndpoint {
   label: string;
@@ -22,6 +46,7 @@ export interface RouteQueryRequest {
   origin: RouteEndpoint;
   destination: RouteEndpoint;
   departureTimeIso: string;
+  flightOptions?: FlightQueryOptions;
 }
 
 export interface RouteStopPoint {
@@ -32,6 +57,88 @@ export interface RouteStopPoint {
   stationId?: number;
   platform?: string;
   isTransfer?: boolean;
+}
+
+export interface AirportLiveAlert {
+  iata: string;
+  kind: string;
+  summary: string;
+  avgDelayMin?: number;
+  source: string;
+}
+
+export interface AirportWeatherSummary {
+  icao: string;
+  tempC?: number;
+  windKt?: number;
+  flightCategory?: string;
+  weatherText?: string;
+  observedAtIso?: string;
+  source: string;
+}
+
+export interface FlightLegMeta {
+  departureIata: string;
+  arrivalIata: string;
+  departureAirportName: string;
+  arrivalAirportName: string;
+  flightNumber?: string;
+  carrierName?: string;
+  codeshares?: string[];
+  departureTerminal?: string;
+  departureGate?: string;
+  departureGateCoord?: [number, number];
+  arrivalTerminal?: string;
+  arrivalGate?: string;
+  arrivalGateCoord?: [number, number];
+  baggageCarousel?: string;
+  status: string;
+  scheduleKind: string;
+  gateConfidence: string;
+  dataSource: string;
+  isInternational: boolean;
+  usPreclearance: boolean;
+  departureBufferMin: number;
+  arrivalBufferMin: number;
+  co2KgEstimate?: number;
+  departureFidsUrl: string;
+  arrivalFidsUrl: string;
+  alerts?: AirportLiveAlert[];
+  departureWeather?: AirportWeatherSummary;
+  arrivalWeather?: AirportWeatherSummary;
+  liveUpdatedAtIso?: string;
+}
+
+export interface ConnectorStatusInfo {
+  id: string;
+  name: string;
+  enabled: boolean;
+  license: string;
+  capabilities: string[];
+}
+
+export interface PublicAirportInfo {
+  iata: string;
+  icao: string;
+  name: string;
+  city: string;
+  countryCode: string;
+  timezone: string;
+  regionId: string;
+  lat: number;
+  lon: number;
+  usPreclearance: boolean;
+  fidsUrl: string;
+  osmGateCount: number;
+  sampleGates: string[];
+  alerts: AirportLiveAlert[];
+  weather?: AirportWeatherSummary;
+}
+
+export interface PublicAirportsResponse {
+  updatedAtIso?: string;
+  connectors: ConnectorStatusInfo[];
+  airports: PublicAirportInfo[];
 }
 
 export interface TripLeg {
@@ -46,11 +153,11 @@ export interface TripLeg {
   intermediateStops: RouteStopPoint[];
   durationSec: number;
   distanceM: number;
-
   geometry: [number, number][];
   color: string;
   isDashed?: boolean;
   notes?: string;
+  flightMeta?: FlightLegMeta;
 }
 
 export interface TransferSegment {
@@ -79,6 +186,7 @@ export interface TicketingInfo {
   reducedFare?: number;
   reducedLabel?: string;
   zones: string[];
+  zoneTones?: string[];
   zonesSummary: string;
   travelDate: string;
   validFromIso: string;
@@ -101,8 +209,10 @@ export interface Itinerary {
   transfersCount: number;
   legs: TripLeg[];
   transfers: TransferSegment[];
-  fareEstimateChf: number;
+  fareEstimate: number;
+  fareCurrency?: string;
   ticketing?: TicketingInfo;
+  ticketingSegments?: TicketingInfo[];
 }
 
 export interface RouteQueryResponse {
@@ -117,14 +227,16 @@ export const LEG_MODE_STYLE: Record<
   { label: string; color: string; dashed?: boolean }
 > = {
   walk: { label: 'Walk', color: '#475569', dashed: true },
-  high_speed_rail: { label: 'ICE / TGV', color: '#b91c1c' },
-  intercity_rail: { label: 'InterCity', color: '#dc0018' },
-  regional_rail: { label: 'RegioExpress', color: '#1d4ed8' },
-  suburban_rail: { label: 'S-Bahn', color: '#1e3a8a' },
-  tram: { label: 'Tram', color: '#0284c7' },
+  high_speed_rail: { label: 'High-Speed Rail', color: '#b91c1c' },
+  intercity_rail: { label: 'InterCity Rail', color: '#dc0018' },
+  regional_rail: { label: 'Regional Rail', color: '#1d4ed8' },
+  suburban_rail: { label: 'Suburban Rail', color: '#1e3a8a' },
+  tram: { label: 'Tram / Light Rail', color: '#0284c7' },
   bus: { label: 'Bus', color: '#d97706' },
   ferry: { label: 'Ferry', color: '#0e7490' },
   cable_car: { label: 'Cable Car', color: '#15803d' },
   funicular: { label: 'Funicular', color: '#166534' },
   shared_bike: { label: 'Shared Bike', color: '#059669', dashed: false },
+  flight: { label: 'Flight', color: '#0284c7', dashed: false },
+  airport_process: { label: 'Airport', color: '#0f766e', dashed: true },
 };

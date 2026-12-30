@@ -13,6 +13,7 @@ import {
   Subject,
   debounceTime,
   distinctUntilChanged,
+  forkJoin,
   of,
   switchMap,
   tap,
@@ -42,32 +43,30 @@ const CATEGORY_LABELS: Record<string, string> = {
   town: 'Town',
   borough: 'Borough',
   neighborhood: 'Neighborhood',
-  village: 'Village',
   airport: 'Airport',
-  mall: 'Shopping center',
-  supermarket: 'Supermarket',
-  food_store: 'Food store',
-  pharmacy: 'Pharmacy',
-  store: 'Store',
   university: 'University',
   hospital: 'Hospital',
-  library: 'Library',
-  culture: 'Culture',
   museum: 'Museum',
-  market: 'Market',
-  civic: 'Civic',
+  mall: 'Shopping',
+  store: 'Store',
+  supermarket: 'Grocery',
   restaurant: 'Restaurant',
   cafe: 'Café',
   bar: 'Bar',
-  food: 'Food',
-  school: 'School',
-  bank: 'Bank',
-  service: 'Service',
-  venue: 'Venue',
-  landmark: 'Landmark',
   hotel: 'Hotel',
   park: 'Park',
+  landmark: 'Landmark',
   sports: 'Sports',
+  school: 'School',
+  library: 'Library',
+  cinema: 'Cinema',
+  theater: 'Theater',
+  pharmacy: 'Pharmacy',
+  bank: 'Bank',
+  civic: 'Civic',
+  venue: 'Venue',
+  service: 'Service',
+  place: 'Place',
 };
 
 @Component({
@@ -87,9 +86,10 @@ const CATEGORY_LABELS: Record<string, string> = {
 })
 export class LocationAutocompleteComponent {
   private readonly locationIndex = inject(LocationIndexService);
-  private readonly placeSearch$ = new Subject<{
+  private readonly search$ = new Subject<{
     q: string;
     coords?: { lat: number; lon: number };
+    immediate?: boolean;
   }>();
 
   readonly fieldId = input.required<string>();
@@ -105,9 +105,9 @@ export class LocationAutocompleteComponent {
   readonly currentLocationRequested = output<void>();
 
   readonly query = signal<string>('');
+  readonly suggestions = signal<LocationSuggestion[]>([]);
   readonly placeSuggestions = signal<PlaceLocation[]>([]);
-  readonly placesLoading = signal<boolean>(false);
-  readonly indexLoaded = this.locationIndex.loaded;
+  readonly searchLoading = signal<boolean>(false);
 
   readonly prefixIconName = computed(() => {
     if (this.selectedPlace()?.kind === 'current_location') {
@@ -124,15 +124,6 @@ export class LocationAutocompleteComponent {
       return { lat: g.lat, lon: g.lon };
     }
     return undefined;
-  });
-
-  readonly suggestions = computed<LocationSuggestion[]>(() => {
-    if (!this.indexLoaded()) return [];
-    const q = this.query();
-    const sel = this.selectedPlace();
-    const effectiveQuery = sel && q.trim() === sel.label.trim() ? '' : q;
-    const limit = this.placeSuggestions().length > 0 ? 5 : 9;
-    return this.locationIndex.search(effectiveQuery, this.userCoords(), limit);
   });
 
   readonly showCurrentLocationOption = computed(() => {
@@ -159,36 +150,46 @@ export class LocationAutocompleteComponent {
         this.query.set(sel.label);
         untracked(() => {
           this.placeSuggestions.set([]);
-          this.placesLoading.set(false);
+          this.searchLoading.set(false);
         });
       }
     });
 
-    this.placeSearch$
+    this.search$
       .pipe(
-        debounceTime(120),
+        debounceTime(110),
         distinctUntilChanged(
           (a, b) =>
+            !a.immediate &&
+            !b.immediate &&
             a.q === b.q &&
             a.coords?.lat === b.coords?.lat &&
             a.coords?.lon === b.coords?.lon,
         ),
-        tap(({ q }) => {
-          if (q.length < 2) {
-            this.placesLoading.set(false);
-          } else {
-            this.placesLoading.set(true);
-          }
-        }),
+        tap(() => this.searchLoading.set(true)),
         switchMap(({ q, coords }) =>
-          q.length < 2 ? of([]) : this.locationIndex.searchPlaces(q, coords, 6),
+          forkJoin({
+            stations: this.locationIndex.searchStations(q, coords, q.length >= 2 ? 6 : 8),
+            places:
+              q.length >= 2
+                ? this.locationIndex.searchPlaces(q, coords, 6)
+                : of([] as PlaceLocation[]),
+          }),
         ),
         takeUntilDestroyed(),
       )
-      .subscribe((hits) => {
-        this.placeSuggestions.set(hits);
-        this.placesLoading.set(false);
+      .subscribe(({ stations, places }) => {
+        this.suggestions.set(places.length > 0 ? stations.slice(0, 5) : stations);
+        this.placeSuggestions.set(places);
+        this.searchLoading.set(false);
       });
+  }
+
+  onFocus(): void {
+    const trimmed = this.query().trim();
+    const sel = this.selectedPlace();
+    const effective = sel && trimmed === sel.label.trim() ? '' : trimmed;
+    this.search$.next({ q: effective, coords: this.userCoords(), immediate: true });
   }
 
   onInput(event: Event): void {
@@ -200,14 +201,15 @@ export class LocationAutocompleteComponent {
       this.cleared.emit();
     }
     const effective = sel && trimmed === sel.label.trim() ? '' : trimmed;
-    this.placeSearch$.next({ q: effective, coords: this.userCoords() });
+    this.search$.next({ q: effective, coords: this.userCoords() });
   }
 
   onClearClick(): void {
     this.query.set('');
+    this.suggestions.set([]);
     this.placeSuggestions.set([]);
-    this.placesLoading.set(false);
-    this.placeSearch$.next({ q: '' });
+    this.searchLoading.set(false);
+    this.search$.next({ q: '', coords: this.userCoords(), immediate: true });
     this.cleared.emit();
   }
 
@@ -219,7 +221,8 @@ export class LocationAutocompleteComponent {
       lat: station.lat,
       lon: station.lon,
       stationId: station.id,
-      didok: station.didok,
+      regionId: station.regionId,
+      timezone: station.timezone,
       modes: station.modes,
     };
     this.query.set(station.name);
@@ -234,6 +237,7 @@ export class LocationAutocompleteComponent {
       subtitle: this.formatPlaceSubtitle(item),
       lat: item.lat,
       lon: item.lon,
+      regionId: item.region,
       category: item.category,
     };
     this.query.set(item.name);
@@ -259,39 +263,34 @@ export class LocationAutocompleteComponent {
 
   placeIcon(category: string): string {
     switch (category) {
+      case 'airport':
+        return 'airplane-small';
+      case 'university':
+      case 'school':
+      case 'library':
+        return 'book-small';
+      case 'hospital':
+      case 'pharmacy':
+        return 'medical-facility-small';
+      case 'restaurant':
+      case 'cafe':
+      case 'bar':
+        return 'cutlery-small';
+      case 'mall':
+      case 'store':
+      case 'supermarket':
+        return 'shopping-cart-small';
+      case 'park':
+        return 'tree-small';
+      case 'museum':
+      case 'cinema':
+      case 'theater':
+        return 'museum-small';
       case 'city':
       case 'town':
       case 'borough':
       case 'neighborhood':
-      case 'village':
         return 'city-small';
-      case 'airport':
-        return 'airplane-small';
-      case 'supermarket':
-      case 'food_store':
-      case 'market':
-        return 'shopping-cart-small';
-      case 'mall':
-      case 'store':
-        return 'shopping-bag-small';
-      case 'cafe':
-      case 'bar':
-        return 'cup-hot-small';
-      case 'restaurant':
-      case 'food':
-        return 'cutlery-small';
-      case 'hospital':
-      case 'pharmacy':
-        return 'medical-facility-small';
-      case 'park':
-      case 'sports':
-        return 'building-tree-small';
-      case 'museum':
-      case 'culture':
-      case 'library':
-      case 'university':
-      case 'school':
-        return 'museum-small';
       case 'landmark':
         return 'star-small';
       case 'hotel':
@@ -312,8 +311,8 @@ export class LocationAutocompleteComponent {
     }
     if (item.distanceM !== undefined) {
       parts.push(this.formatDistance(item.distanceM));
-    } else if (item.station.didok) {
-      parts.push(item.station.didok);
+    } else if (item.station.regionId) {
+      parts.push(this.locationIndex.regionName(item.station.regionId));
     }
     return parts.join(' · ');
   }
@@ -324,10 +323,8 @@ export class LocationAutocompleteComponent {
     parts.push(catLabel);
     if (place.locality) {
       parts.push(place.locality);
-    } else if (place.region === 'CA-QC') {
-      parts.push('Greater Montreal');
-    } else if (place.region === 'CH') {
-      parts.push('Switzerland');
+    } else if (place.region) {
+      parts.push(this.locationIndex.regionName(place.region));
     }
     if (place.distanceM !== undefined) {
       parts.push(this.formatDistance(place.distanceM));

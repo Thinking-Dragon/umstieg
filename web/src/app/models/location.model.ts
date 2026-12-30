@@ -7,6 +7,30 @@ export type StationModeLabel =
   | 'Lift'
   | 'Flex';
 
+export interface RegionPreset {
+  label: string;
+  origin: string;
+  destination: string;
+}
+
+export interface RegionConfig {
+  id: string;
+  name: string;
+  countryCode: string;
+  timezone: string;
+  currency: string;
+  bbox: [number, number, number, number];
+  center: [number, number];
+  defaultZoom: number;
+  presets: RegionPreset[];
+}
+
+export interface PublicAppConfig {
+  regions: RegionConfig[];
+  defaultCenter: [number, number];
+  defaultZoom: number;
+}
+
 export interface StationLocation {
   id: number;
   name: string;
@@ -15,8 +39,8 @@ export interface StationLocation {
   lon: number;
   modesMask: number;
   modes: StationModeLabel[];
-  inCh: boolean;
-  didok: string;
+  regionId: string;
+  timezone: string;
   rank: number;
 }
 
@@ -44,7 +68,8 @@ export interface SelectedPlace {
   lat: number;
   lon: number;
   stationId?: number;
-  didok?: string;
+  regionId?: string;
+  timezone?: string;
   modes?: StationModeLabel[];
   category?: string;
 }
@@ -61,5 +86,9 @@ export interface GeolocationState {
   lat?: number;
   lon?: number;
   accuracyM?: number;
+  headingDeg?: number | null;
+  speedMps?: number | null;
+  timestampMs?: number;
+  watching?: boolean;
   errorMessage?: string;
 }

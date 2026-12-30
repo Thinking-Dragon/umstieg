@@ -15,6 +15,7 @@
     spellcheck="false"
     [placeholder]="placeholder()"
     [value]="query()"
+    (focus)="onFocus()"
     (input)="onInput($event)"
   />
 
@@ -31,49 +32,45 @@
       </sbb-option>
     }
 
-    @if (!indexLoaded()) {
-      <sbb-option-hint>Loading stations…</sbb-option-hint>
-    } @else {
-      @if (suggestions().length > 0) {
-        <sbb-optgroup [label]="groupLabel()">
-          @for (item of suggestions(); track item.station.id) {
-            <sbb-option
-              [value]="item.station.name"
-              [iconName]="stationIcon(item.station)"
-              (optionSelected)="selectStation(item.station)"
-            >
-              <span class="lyne-opt-row">
-                <span class="lyne-opt-name">{{ item.station.name }}</span>
-                <span class="lyne-opt-meta tabular-nums">{{ formatOptionMeta(item) }}</span>
-              </span>
-            </sbb-option>
-          }
-        </sbb-optgroup>
-      }
-
-      @if (placeSuggestions().length > 0) {
-        <sbb-optgroup label="Places">
-          @for (place of placeSuggestions(); track place.id) {
-            <sbb-option
-              [value]="place.name"
-              [iconName]="placeIcon(place.category)"
-              (optionSelected)="selectPlace(place)"
-            >
-              <span class="lyne-opt-row">
-                <span class="lyne-opt-name">{{ place.name }}</span>
-                <span class="lyne-opt-meta tabular-nums">{{ formatPlaceMeta(place) }}</span>
-              </span>
-            </sbb-option>
-          }
-        </sbb-optgroup>
-      }
-
-      @if (suggestions().length === 0 && placeSuggestions().length === 0) {
-        @if (placesLoading()) {
-          <sbb-option-hint>Searching places…</sbb-option-hint>
-        } @else {
-          <sbb-option-hint>No matching stations or places</sbb-option-hint>
+    @if (suggestions().length > 0) {
+      <sbb-optgroup [label]="groupLabel()">
+        @for (item of suggestions(); track item.station.id) {
+          <sbb-option
+            [value]="item.station.name"
+            [iconName]="stationIcon(item.station)"
+            (optionSelected)="selectStation(item.station)"
+          >
+            <span class="lyne-opt-row">
+              <span class="lyne-opt-name">{{ item.station.name }}</span>
+              <span class="lyne-opt-meta tabular-nums">{{ formatOptionMeta(item) }}</span>
+            </span>
+          </sbb-option>
         }
+      </sbb-optgroup>
+    }
+
+    @if (placeSuggestions().length > 0) {
+      <sbb-optgroup label="Places">
+        @for (place of placeSuggestions(); track place.id) {
+          <sbb-option
+            [value]="place.name"
+            [iconName]="placeIcon(place.category)"
+            (optionSelected)="selectPlace(place)"
+          >
+            <span class="lyne-opt-row">
+              <span class="lyne-opt-name">{{ place.name }}</span>
+              <span class="lyne-opt-meta tabular-nums">{{ formatPlaceMeta(place) }}</span>
+            </span>
+          </sbb-option>
+        }
+      </sbb-optgroup>
+    }
+
+    @if (suggestions().length === 0 && placeSuggestions().length === 0) {
+      @if (searchLoading()) {
+        <sbb-option-hint>Searching…</sbb-option-hint>
+      } @else {
+        <sbb-option-hint>No matching stations or places</sbb-option-hint>
       }
     }
   </sbb-autocomplete>

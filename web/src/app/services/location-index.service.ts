@@ -1,19 +1,26 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient, HttpParams } from '@angular/common/http';
-import { Observable, catchError, of } from 'rxjs';
+import { Observable, catchError, map, of } from 'rxjs';
 import {
   LocationSuggestion,
   PlaceLocation,
+  PublicAppConfig,
+  RegionConfig,
+  RegionPreset,
   StationLocation,
   StationModeLabel,
 } from '../models/location.model';
 
-interface RawLocationsPayload {
-  version: number;
-  count: number;
-  fields: string[];
-
-  stations: [number, string, number, number, number, number, string, number][];
+interface StationSearchHitDto {
+  id: number;
+  name: string;
+  lat: number;
+  lon: number;
+  modesMask: number;
+  regionId: string;
+  timezone: string;
+  rank: number;
+  distanceM?: number;
 }
 
 export function normalizeSearchText(text: string): string {
@@ -22,7 +29,7 @@ export function normalizeSearchText(text: string): string {
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/ß/g, 'ss')
-    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -46,194 +53,142 @@ export function haversineMeters(
 
 function decodeModeLabels(mask: number): StationModeLabel[] {
   const labels: StationModeLabel[] = [];
-
   if (mask & 0b0000_0000_0001_1111) labels.push('Rail');
-
   if (mask & (1 << 5)) labels.push('Metro');
-
   if (mask & (1 << 6)) labels.push('Tram');
-
   if (mask & ((1 << 7) | (1 << 8))) labels.push('Bus');
-
   if (mask & (1 << 10)) labels.push('Ferry');
-
   if (mask & ((1 << 11) | (1 << 12))) labels.push('Lift');
-
   if (mask & (1 << 9)) labels.push('Flex');
   return labels;
+}
+
+function bboxContains(
+  bbox: [number, number, number, number],
+  lat: number,
+  lon: number,
+): boolean {
+  const [minLat, maxLat, minLon, maxLon] = bbox;
+  if (lat < minLat || lat > maxLat) return false;
+  if (minLon <= maxLon) {
+    return lon >= minLon && lon <= maxLon;
+  }
+  return lon >= minLon || lon <= maxLon;
+}
+
+function mapHitToSuggestion(hit: StationSearchHitDto): LocationSuggestion {
+  const station: StationLocation = {
+    id: hit.id,
+    name: hit.name,
+    normName: normalizeSearchText(hit.name),
+    lat: hit.lat,
+    lon: hit.lon,
+    modesMask: hit.modesMask,
+    modes: decodeModeLabels(hit.modesMask),
+    regionId: hit.regionId || '',
+    timezone: hit.timezone || '',
+    rank: hit.rank,
+  };
+  return {
+    station,
+    distanceM: hit.distanceM,
+  };
 }
 
 @Injectable({ providedIn: 'root' })
 export class LocationIndexService {
   private readonly http = inject(HttpClient);
 
-  private stations: StationLocation[] = [];
-  private majorRailHubs: StationLocation[] = [];
-
-  readonly loading = signal<boolean>(true);
+  readonly appConfig = signal<PublicAppConfig>({
+    regions: [],
+    defaultCenter: [20, 0],
+    defaultZoom: 2,
+  });
   readonly loaded = signal<boolean>(false);
-  readonly totalCount = signal<number>(0);
-  readonly loadError = signal<string | null>(null);
+
+  readonly regions = computed<RegionConfig[]>(() => this.appConfig().regions);
+
+  readonly presets = computed<RegionPreset[]>(() => {
+    const out: RegionPreset[] = [];
+    for (const r of this.appConfig().regions) {
+      for (const p of r.presets ?? []) {
+        out.push(p);
+      }
+    }
+    return out;
+  });
+
+  readonly regionNamesById = computed<Map<string, string>>(() => {
+    const map = new Map<string, string>();
+    for (const r of this.appConfig().regions) {
+      map.set(r.id, r.name);
+    }
+    return map;
+  });
 
   constructor() {
-    this.loadIndex();
+    this.loadConfig();
   }
 
-  private loadIndex(): void {
+  private loadConfig(): void {
     this.http
-      .get<RawLocationsPayload>('/api/v1/stations/catalog')
+      .get<PublicAppConfig>('/api/v1/config')
       .pipe(
         catchError(() =>
-          this.http.get<RawLocationsPayload>('/data/locations.json'),
+          of<PublicAppConfig>({
+            regions: [],
+            defaultCenter: [20, 0],
+            defaultZoom: 2,
+          }),
         ),
       )
-      .subscribe({
-        next: (payload) => {
-          const list: StationLocation[] = new Array(payload.stations.length);
-          const hubs: StationLocation[] = [];
-          for (let i = 0; i < payload.stations.length; i++) {
-            const [id, name, lat, lon, modesMask, inChNum, didok, rank] =
-              payload.stations[i];
-            const modes = decodeModeLabels(modesMask);
-            const st: StationLocation = {
-              id,
-              name,
-              normName: normalizeSearchText(name),
-              lat,
-              lon,
-              modesMask,
-              modes,
-              inCh: inChNum === 1,
-              didok,
-              rank,
-            };
-            list[i] = st;
-
-            if (rank >= 18 && (modesMask & 0b0011_1111) !== 0) {
-              hubs.push(st);
-            }
-          }
-          this.stations = list;
-          this.majorRailHubs = hubs;
-          this.totalCount.set(list.length);
-          this.loaded.set(true);
-          this.loading.set(false);
-        },
-        error: (err) => {
-          console.error('Failed to load clean station index:', err);
-          this.loadError.set('Unable to load station catalog.');
-          this.loading.set(false);
-        },
+      .subscribe((cfg) => {
+        this.appConfig.set(cfg);
+        this.loaded.set(true);
       });
   }
 
-  search(
+  regionName(regionId: string): string {
+    return this.regionNamesById().get(regionId) ?? regionId;
+  }
+
+  regionForCoords(lat: number, lon: number): RegionConfig | null {
+    for (const r of this.appConfig().regions) {
+      if (bboxContains(r.bbox, lat, lon)) {
+        return r;
+      }
+    }
+    return null;
+  }
+
+  searchStations(
     rawQuery: string,
     userCoords?: { lat: number; lon: number },
-    limit = 10,
-  ): LocationSuggestion[] {
-    if (!this.stations.length) {
-      return [];
+    limit = 9,
+  ): Observable<LocationSuggestion[]> {
+    let params = new HttpParams()
+      .set('q', rawQuery.trim())
+      .set('limit', String(limit));
+    if (userCoords) {
+      params = params
+        .set('lat', userCoords.lat.toFixed(5))
+        .set('lon', userCoords.lon.toFixed(5));
     }
+    return this.http
+      .get<StationSearchHitDto[]>('/api/v1/stations/search', { params })
+      .pipe(
+        map((hits) => hits.map(mapHitToSuggestion)),
+        catchError(() => of([])),
+      );
+  }
 
-    const q = normalizeSearchText(rawQuery);
-    if (!q) {
-
-      if (userCoords) {
-        const nearby = this.findNearestStations(
-          userCoords.lat,
-          userCoords.lon,
-          25000,
-          limit,
-        );
-        if (nearby.length > 0) {
-          return nearby;
-        }
-      }
-      return this.stations
-        .slice(0, limit)
-        .map((station) => ({
-          station,
-          distanceM: userCoords
-            ? Math.round(
-                haversineMeters(
-                  userCoords.lat,
-                  userCoords.lon,
-                  station.lat,
-                  station.lon,
-                ),
-              )
-            : undefined,
-        }));
-    }
-
-    const tokens = q.split(' ').filter(Boolean);
-    const scored: { station: StationLocation; score: number; dist?: number }[] =
-      [];
-
-    for (let i = 0; i < this.stations.length; i++) {
-      const st = this.stations[i];
-      const norm = st.normName;
-
-      const didokMatch = st.didok && st.didok.startsWith(q);
-      let matchScore = 0;
-
-      if (didokMatch) {
-        matchScore = 1200;
-      } else if (norm === q) {
-        matchScore = st.rank >= 20 ? 1500 : 1120;
-      } else if (norm.startsWith(q)) {
-        matchScore = 1000;
-      } else if (tokens.length === 1) {
-        const pos = norm.indexOf(q);
-        if (pos === -1) continue;
-
-        matchScore = norm[pos - 1] === ' ' ? 760 : 520;
-      } else {
-        let allMatched = true;
-        let boundaryHits = 0;
-        for (const tok of tokens) {
-          const pos = norm.indexOf(tok);
-          if (pos === -1) {
-            allMatched = false;
-            break;
-          }
-          if (pos === 0 || norm[pos - 1] === ' ') boundaryHits++;
-        }
-        if (!allMatched) continue;
-        matchScore = 620 + boundaryHits * 90;
-      }
-
-      const railBoost = (st.modesMask & 0b0011_1111) !== 0 ? 140 : 0;
-      const rankBoost = Math.min(340, Math.log1p(st.rank) * 50);
-
-      let dist: number | undefined;
-      let proxBoost = 0;
-      if (userCoords) {
-        dist = haversineMeters(
-          userCoords.lat,
-          userCoords.lon,
-          st.lat,
-          st.lon,
-        );
-        if (dist < 15000) {
-          proxBoost = (1 - dist / 15000) * 80;
-        }
-      }
-
-      scored.push({
-        station: st,
-        score: matchScore + railBoost + rankBoost + proxBoost,
-        dist,
-      });
-    }
-
-    scored.sort((a, b) => b.score - a.score);
-    return scored.slice(0, limit).map((item) => ({
-      station: item.station,
-      distanceM:
-        item.dist !== undefined ? Math.round(item.dist) : undefined,
-    }));
+  findNearestStation(
+    lat: number,
+    lon: number,
+  ): Observable<LocationSuggestion | null> {
+    return this.searchStations('', { lat, lon }, 1).pipe(
+      map((hits) => hits[0] ?? null),
+    );
   }
 
   searchPlaces(
@@ -254,52 +209,5 @@ export class LocationIndexService {
     return this.http
       .get<PlaceLocation[]>('/api/v1/places/search', { params })
       .pipe(catchError(() => of([])));
-  }
-
-  findNearestStation(
-    lat: number,
-    lon: number,
-    maxDistM = 50000,
-    preferRail = false,
-  ): LocationSuggestion | null {
-    const pool = preferRail && this.majorRailHubs.length ? this.majorRailHubs : this.stations;
-    let best: StationLocation | null = null;
-    let bestDist = maxDistM;
-
-    for (let i = 0; i < pool.length; i++) {
-      const st = pool[i];
-
-      if (Math.abs(st.lat - lat) > 0.6 || Math.abs(st.lon - lon) > 0.8) {
-        continue;
-      }
-      const d = haversineMeters(lat, lon, st.lat, st.lon);
-      if (d < bestDist) {
-        bestDist = d;
-        best = st;
-      }
-    }
-
-    return best ? { station: best, distanceM: Math.round(bestDist) } : null;
-  }
-
-  findNearestStations(
-    lat: number,
-    lon: number,
-    maxDistM = 25000,
-    limit = 8,
-  ): LocationSuggestion[] {
-    const hits: { station: StationLocation; distanceM: number }[] = [];
-    for (let i = 0; i < this.stations.length; i++) {
-      const st = this.stations[i];
-      if (Math.abs(st.lat - lat) > 0.3 || Math.abs(st.lon - lon) > 0.4) {
-        continue;
-      }
-      const d = haversineMeters(lat, lon, st.lat, st.lon);
-      if (d <= maxDistM) {
-        hits.push({ station: st, distanceM: Math.round(d) });
-      }
-    }
-    hits.sort((a, b) => a.distanceM - b.distanceM);
-    return hits.slice(0, limit);
   }
 }
