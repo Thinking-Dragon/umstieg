@@ -15,6 +15,20 @@ export interface RegionPreset {
   destination: string;
 }
 
+export interface RegionAerialConfig {
+  url: string;
+  attribution: string;
+  minZoom: number;
+  maxZoom: number;
+  tileSize: number;
+}
+
+export interface RegionTiles3dConfig {
+  url: string;
+  attribution: string;
+  minZoom: number;
+}
+
 export interface RegionConfig {
   id: string;
   name: string;
@@ -25,6 +39,8 @@ export interface RegionConfig {
   center: [number, number];
   defaultZoom: number;
   presets: RegionPreset[];
+  aerialImagery?: RegionAerialConfig;
+  tiles3d?: RegionTiles3dConfig;
 }
 
 export interface PublicAppConfig {
