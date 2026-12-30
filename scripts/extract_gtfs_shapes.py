@@ -300,19 +300,28 @@ def main() -> int:
                         if sids[i] != sids[i + 1]
                     ):
                         continue
-                    cand_counts = route_dir_shapes.get((raw_route_id, dir_id))
-                    if not cand_counts:
-                        cand_counts = route_all_shapes.get(raw_route_id)
-                    if not cand_counts:
+                    dir_cands = route_dir_shapes.get((raw_route_id, dir_id)) or {}
+                    all_cands = route_all_shapes.get(raw_route_id) or {}
+                    if not dir_cands and not all_cands:
                         continue
 
                     st_coords = [stations[s] for s in sids if s in stations]
                     if len(st_coords) != len(sids):
                         continue
 
-                    top_cands = sorted(cand_counts.items(), key=lambda x: -x[1])[:8]
+                    ordered_cands: list[str] = []
+                    seen_cands: set[str] = set()
+                    for sh_id, _ in sorted(dir_cands.items(), key=lambda x: -x[1])[:8]:
+                        if sh_id not in seen_cands:
+                            seen_cands.add(sh_id)
+                            ordered_cands.append(sh_id)
+                    for sh_id, _ in sorted(all_cands.items(), key=lambda x: -x[1])[:16]:
+                        if sh_id not in seen_cands:
+                            seen_cands.add(sh_id)
+                            ordered_cands.append(sh_id)
+
                     best_match: tuple[str, list[int], float] | None = None
-                    for sh_id, _ in top_cands:
+                    for sh_id in ordered_cands:
                         sp = shapes_pts.get(sh_id)
                         if not sp:
                             continue
@@ -323,34 +332,69 @@ def main() -> int:
                                 if m[1] < 25.0:
                                     break
 
-                    if best_match is None:
-                        continue
-
-                    sh_id, idxs, _ = best_match
-                    pts, cum = shapes_pts[sh_id]
                     tol = 12.0 if mode_g in (SHAPE_MODE_RAIL, SHAPE_MODE_FERRY) else 8.0
-                    for i in range(len(sids) - 1):
-                        a, b = sids[i], sids[i + 1]
-                        if a == b:
-                            continue
-                        key = pack_hop_key(mode_g, a, b)
-                        if key in hops:
-                            continue
-                        ia, ib = idxs[i], idxs[i + 1]
-                        if ib <= ia:
-                            continue
-                        hop_direct = haversine_m(
-                            st_coords[i][0], st_coords[i][1], st_coords[i + 1][0], st_coords[i + 1][1]
-                        )
-                        seg_len = cum[ib] - cum[ia]
-                        if seg_len > max(hop_direct * 3.0, hop_direct + 2000.0):
-                            continue
-                        raw_seg = [st_coords[i]] + pts[ia : ib + 1] + [st_coords[i + 1]]
-                        simp = simplify_dp(raw_seg, tol)
-                        interior = simp[1:-1]
-                        if interior:
-                            hops[key] = interior
-                            matched_in_feed += 1
+                    if best_match is not None:
+                        sh_id, idxs, _ = best_match
+                        pts, cum = shapes_pts[sh_id]
+                        for i in range(len(sids) - 1):
+                            a, b = sids[i], sids[i + 1]
+                            if a == b:
+                                continue
+                            key = pack_hop_key(mode_g, a, b)
+                            if key in hops:
+                                continue
+                            ia, ib = idxs[i], idxs[i + 1]
+                            if ib <= ia:
+                                continue
+                            hop_direct = haversine_m(
+                                st_coords[i][0], st_coords[i][1], st_coords[i + 1][0], st_coords[i + 1][1]
+                            )
+                            seg_len = cum[ib] - cum[ia]
+                            if seg_len > max(hop_direct * 3.0, hop_direct + 2000.0):
+                                continue
+                            raw_seg = [st_coords[i]] + pts[ia : ib + 1] + [st_coords[i + 1]]
+                            simp = simplify_dp(raw_seg, tol)
+                            interior = simp[1:-1]
+                            if interior:
+                                hops[key] = interior
+                                matched_in_feed += 1
+                    else:
+                        for i in range(len(sids) - 1):
+                            a, b = sids[i], sids[i + 1]
+                            if a == b:
+                                continue
+                            key = pack_hop_key(mode_g, a, b)
+                            if key in hops:
+                                continue
+                            pair_coords = [st_coords[i], st_coords[i + 1]]
+                            best_hop: tuple[str, list[int], float] | None = None
+                            for sh_id in ordered_cands:
+                                sp = shapes_pts.get(sh_id)
+                                if not sp:
+                                    continue
+                                m = match_pattern_to_shape(pair_coords, sp[0], sp[1])
+                                if m is not None and m[0][1] > m[0][0]:
+                                    if best_hop is None or m[1] < best_hop[2]:
+                                        best_hop = (sh_id, m[0], m[1])
+                                        if m[1] < 25.0:
+                                            break
+                            if best_hop is None:
+                                continue
+                            sh_id, idxs, _ = best_hop
+                            pts, cum = shapes_pts[sh_id]
+                            ia, ib = idxs[0], idxs[1]
+                            hop_direct = haversine_m(
+                                pair_coords[0][0], pair_coords[0][1], pair_coords[1][0], pair_coords[1][1]
+                            )
+                            seg_len = cum[ib] - cum[ia]
+                            if seg_len > max(hop_direct * 3.0, hop_direct + 2000.0):
+                                continue
+                            raw_seg = [pair_coords[0]] + pts[ia : ib + 1] + [pair_coords[1]]
+                            simp = simplify_dp(raw_seg, tol)
+                            interior = simp[1:-1]
+                            if interior:
+                                hops[key] = interior
+                                matched_in_feed += 1
 
                 if matched_in_feed > 0:
                     feeds_used += 1
