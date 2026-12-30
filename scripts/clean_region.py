@@ -190,8 +190,8 @@ def clean_region(region: dict, raw_region_dir: Path, out_dir: Path, epoch_start:
     agencies: list[tuple[int, str, str, str, str]] = []
     routes: list[tuple[int, int, str, str, str, str, str, str, str]] = []
     services: list[tuple[int, str, str, str]] = []
-    pattern_map: dict[tuple[int, str, tuple[int, ...]], int] = {}
-    patterns: list[tuple[int, int, str, int, int, str]] = []
+    pattern_map: dict[tuple[int, str, str, tuple[int, ...]], int] = {}
+    patterns: list[tuple[int, int, str, int, str, str]] = []
     trips_out: list[tuple[int, int, int, int, str, str, int, str]] = []
     stop_times_path = out_dir / "stop_times.csv"
     explicit_transfers: dict[tuple[int, int], int] = {}
@@ -433,12 +433,12 @@ def clean_region(region: dict, raw_region_dir: Path, out_dir: Path, epoch_start:
                     mode_bit = 1 << MODE_BITS.get(mode, 13)
                     for stid in st_seq:
                         stations[stid]["modes_mask"] |= mode_bit
-                    pkey = (clean_rid, mode, st_seq)
+                    pkey = (clean_rid, direction_id, mode, st_seq)
                     pid = pattern_map.get(pkey)
                     if pid is None:
                         pid = len(patterns)
                         pattern_map[pkey] = pid
-                        patterns.append((pid, clean_rid, mode, len(st_seq), 0, ";".join(str(x) for x in st_seq)))
+                        patterns.append((pid, clean_rid, mode, len(st_seq), direction_id, ";".join(str(x) for x in st_seq)))
                     clean_tid = len(trips_out)
                     first_dep = deduped[0][4]
                     trips_out.append((clean_tid, clean_rid, pid, clean_sid, direction_id, headsign, first_dep, fid))
@@ -504,9 +504,9 @@ def clean_region(region: dict, raw_region_dir: Path, out_dir: Path, epoch_start:
     with open(out_dir / "line_patterns.csv", "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
         w.writerow(["line_pattern_id", "route_id", "direction_id", "mode", "stop_count", "station_ids", "pickup_types", "drop_off_types"])
-        for pid, rid, mode, nstops, _, seq_str in patterns:
+        for pid, rid, mode, nstops, dir_id, seq_str in patterns:
             zeros = ";".join(["0"] * nstops)
-            w.writerow([pid, rid, 0, mode, nstops, seq_str, zeros, zeros])
+            w.writerow([pid, rid, dir_id, mode, nstops, seq_str, zeros, zeros])
 
     with open(out_dir / "trips.csv", "w", encoding="utf-8", newline="") as f:
         w = csv.writer(f)
