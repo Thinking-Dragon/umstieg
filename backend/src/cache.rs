@@ -5,8 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Datelike, Timelike, Utc};
-use chrono_tz::America::Toronto;
-use chrono_tz::Europe::Zurich;
+use chrono_tz::Tz;
 use parking_lot::RwLock;
 use rustc_hash::{FxHashMap, FxHasher};
 use serde::{Deserialize, Serialize};
@@ -27,6 +26,7 @@ pub struct RouteCacheKey {
     pub date_key: u32,
     pub dep_min_bucket: u16,
     pub epoch: u64,
+    pub flight_opts_hash: u64,
 }
 
 #[inline(always)]
@@ -41,6 +41,19 @@ fn parse_2d(b: &[u8], off: usize) -> Option<u32> {
 }
 
 #[inline(always)]
+fn is_valid_offset_tail(tail: &[u8]) -> bool {
+    if tail.is_empty() {
+        return true;
+    }
+    if tail.len() == 6 && (tail[0] == b'+' || tail[0] == b'-') && tail[3] == b':' {
+        if let (Some(oh), Some(om)) = (parse_2d(tail, 1), parse_2d(tail, 4)) {
+            return oh <= 14 && om <= 59;
+        }
+    }
+    false
+}
+
+#[inline(always)]
 fn fast_date_min_bucket(iso: &str) -> Option<(u32, u16)> {
     let b = iso.as_bytes();
     if b.len() >= 19 && b[4] == b'-' && b[7] == b'-' && b[10] == b'T' && b[13] == b':' {
@@ -51,7 +64,7 @@ fn fast_date_min_bucket(iso: &str) -> Option<(u32, u16)> {
         let h = parse_2d(b, 11)?;
         let mi = parse_2d(b, 14)?;
         let tail = &b[19..];
-        if tail == b"+01:00" || tail == b"+02:00" || tail == b"-05:00" || tail == b"-04:00" {
+        if is_valid_offset_tail(tail) {
             let y = y0 * 100 + y1;
             return Some((y * 10_000 + mo * 100 + d, (h * 60 + mi) as u16));
         }
@@ -61,21 +74,29 @@ fn fast_date_min_bucket(iso: &str) -> Option<(u32, u16)> {
 
 impl RouteCacheKey {
     #[inline(always)]
-    pub fn from_request(req: &RouteQueryRequest, epoch: u64) -> Self {
+    pub fn from_request(req: &RouteQueryRequest, epoch: u64, origin_tz: &str) -> Self {
         let (date_key, dep_min_bucket) = fast_date_min_bucket(&req.departure_time_iso).unwrap_or_else(|| {
             let dt_utc = DateTime::parse_from_rfc3339(&req.departure_time_iso)
                 .map(|d| d.with_timezone(&Utc))
                 .unwrap_or_else(|_| Utc::now());
-            if req.origin.lon < -20.0 {
-                let dt = dt_utc.with_timezone(&Toronto);
+            if let Ok(tz) = origin_tz.parse::<Tz>() {
+                let dt = dt_utc.with_timezone(&tz);
                 let dk = (dt.year() as u32) * 10_000 + dt.month() * 100 + dt.day();
                 (dk, (dt.hour() * 60 + dt.minute()) as u16)
             } else {
-                let dt = dt_utc.with_timezone(&Zurich);
-                let dk = (dt.year() as u32) * 10_000 + dt.month() * 100 + dt.day();
-                (dk, (dt.hour() * 60 + dt.minute()) as u16)
+                let dk = (dt_utc.year() as u32) * 10_000 + dt_utc.month() * 100 + dt_utc.day();
+                (dk, (dt_utc.hour() * 60 + dt_utc.minute()) as u16)
             }
         });
+
+        let flight_opts_hash = match &req.flight_options {
+            Some(opts) => {
+                let mut h = FxHasher::default();
+                opts.hash(&mut h);
+                h.finish()
+            }
+            None => 0,
+        };
 
         Self {
             orig_lat_q: (req.origin.lat * 2_000.0).round() as i32,
@@ -87,12 +108,13 @@ impl RouteCacheKey {
             date_key,
             dep_min_bucket,
             epoch,
+            flight_opts_hash,
         }
     }
 
     pub fn to_cluster_key(&self) -> String {
         format!(
-            "r:{}:{}:{}:{}:{}:{}:{}:{}:{}",
+            "r:{}:{}:{}:{}:{}:{}:{}:{}:{}:{}",
             self.orig_station,
             self.orig_lat_q,
             self.orig_lon_q,
@@ -101,7 +123,8 @@ impl RouteCacheKey {
             self.dest_lon_q,
             self.date_key,
             self.dep_min_bucket,
-            self.epoch
+            self.epoch,
+            self.flight_opts_hash
         )
     }
 

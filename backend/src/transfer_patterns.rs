@@ -3,9 +3,8 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
-use chrono::{DateTime, Datelike, Duration, NaiveDate, Offset, Timelike, Utc};
-use chrono_tz::America::Toronto;
-use chrono_tz::Europe::Zurich;
+use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveTime, Offset, TimeZone, Timelike, Utc};
+use chrono_tz::Tz;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
@@ -15,7 +14,7 @@ use crate::model::{
     TripLeg, haversine_m, mode_api_slug, mode_default_color, mode_display_label,
 };
 
-const TP_SNAPSHOT_MAGIC: &[u8; 8] = b"UMSTTP03";
+const TP_SNAPSHOT_MAGIC: &[u8; 8] = b"UMSTTP04";
 const INF_TIME: u32 = u32::MAX / 2;
 const NO_NODE: u32 = u32::MAX;
 const MAX_HUB_PARENTS: usize = 3;
@@ -510,22 +509,62 @@ fn has_direct_pattern(net: &TransitNetwork, from_station: u32, to_station: u32) 
     false
 }
 
-fn find_reference_day(net: &TransitNetwork) -> usize {
-    let mut best_day = 2usize;
-    let mut best_count = 0usize;
-    for d in 0..20 {
+fn find_reference_days_by_region(net: &TransitNetwork) -> (usize, FxHashMap<String, usize>) {
+    let mut region_svc_weights: FxHashMap<String, FxHashMap<u32, u32>> = FxHashMap::default();
+    for p in &net.patterns {
+        if p.trips_len == 0 || p.stops_len == 0 {
+            continue;
+        }
+        let first_st = net.pattern_stations[p.stops_start as usize] as usize;
+        let rid = net
+            .stations
+            .get(first_st)
+            .map(|s| s.region_id.as_str())
+            .unwrap_or("");
+        let map = region_svc_weights.entry(rid.to_string()).or_default();
+        let trips = &net.pattern_trips[p.trips_start as usize..(p.trips_start + p.trips_len) as usize];
+        for t in trips {
+            *map.entry(t.service_id).or_insert(0) += 1;
+        }
+    }
+
+    let mut per_region = FxHashMap::default();
+    let max_d = 60usize;
+    for (rid, svc_w) in &region_svc_weights {
+        let mut best_day = 2usize;
+        let mut best_score = 0u64;
+        for d in 0..max_d {
+            let mut score = 0u64;
+            for (&sid, &w) in svc_w {
+                if let Some(svc) = net.services.get(sid as usize) {
+                    if svc.is_active(d) {
+                        score += w as u64;
+                    }
+                }
+            }
+            if score > best_score {
+                best_score = score;
+                best_day = d;
+            }
+        }
+        per_region.insert(rid.clone(), best_day);
+    }
+
+    let mut global_best_day = 2usize;
+    let mut global_best = 0usize;
+    for d in 0..max_d {
         let mut active = 0usize;
         for svc in &net.services {
             if svc.is_active(d) {
                 active += 1;
             }
         }
-        if active > best_count {
-            best_count = active;
-            best_day = d;
+        if active > global_best {
+            global_best = active;
+            global_best_day = d;
         }
     }
-    best_day
+    (global_best_day, per_region)
 }
 
 struct RaptorOutput {
@@ -1031,51 +1070,133 @@ impl TransferPatternIndex {
         let mut hub_stations = Vec::with_capacity(requested_hubs);
         let mut station_to_hub = vec![u16::MAX; n_stations];
 
-        let mut east_candidates = Vec::new();
-        let mut west_candidates = Vec::new();
-        for &st_id in &net.rank_order {
-            if !net.station_patterns_slice(st_id).is_empty() {
-                if net.stations[st_id as usize].lon < -20.0 {
-                    west_candidates.push(st_id);
+        let mut parent: Vec<u32> = (0..n_stations as u32).collect();
+        fn uf_find(parent: &mut [u32], mut x: u32) -> u32 {
+            while parent[x as usize] != x {
+                let p = parent[x as usize];
+                parent[x as usize] = parent[p as usize];
+                x = p;
+            }
+            x
+        }
+        fn uf_union(parent: &mut [u32], a: u32, b: u32) {
+            let ra = uf_find(parent, a);
+            let rb = uf_find(parent, b);
+            if ra != rb {
+                if ra < rb {
+                    parent[rb as usize] = ra;
                 } else {
-                    east_candidates.push(st_id);
+                    parent[ra as usize] = rb;
                 }
             }
         }
 
-        let (west_quota, east_quota) = if west_candidates.is_empty() {
-            (0, requested_hubs)
-        } else if east_candidates.is_empty() {
-            (requested_hubs, 0)
-        } else {
-            let w = (requested_hubs / 3).min(west_candidates.len());
-            (w, requested_hubs - w)
-        };
-
-        for &st_id in east_candidates.iter().take(east_quota) {
-            let hidx = hub_stations.len() as u16;
-            hub_stations.push(st_id);
-            station_to_hub[st_id as usize] = hidx;
+        for p in &net.patterns {
+            if p.trips_len == 0 || p.stops_len < 2 {
+                continue;
+            }
+            let s = p.stops_start as usize;
+            let stops = &net.pattern_stations[s..s + p.stops_len as usize];
+            let first = stops[0];
+            if (first as usize) >= n_stations {
+                continue;
+            }
+            for &st in &stops[1..] {
+                if (st as usize) < n_stations {
+                    uf_union(&mut parent, first, st);
+                }
+            }
         }
-        for &st_id in west_candidates.iter().take(west_quota) {
-            let hidx = hub_stations.len() as u16;
-            hub_stations.push(st_id);
-            station_to_hub[st_id as usize] = hidx;
+        for u in 0..n_stations {
+            for edge in net.footpaths_slice(u as u32) {
+                if (edge.to_station as usize) < n_stations {
+                    uf_union(&mut parent, u as u32, edge.to_station);
+                }
+            }
+        }
+
+        let mut comp_buckets: FxHashMap<u32, Vec<u32>> = FxHashMap::default();
+        let mut total_active = 0usize;
+        for &st_id in &net.rank_order {
+            if !net.station_patterns_slice(st_id).is_empty() {
+                let root = uf_find(&mut parent, st_id);
+                comp_buckets.entry(root).or_default().push(st_id);
+                total_active += 1;
+            }
+        }
+
+        let mut components: Vec<Vec<u32>> = comp_buckets.into_values().collect();
+        components.sort_unstable_by(|a, b| b.len().cmp(&a.len()));
+
+        let mut quotas: Vec<usize> = vec![0; components.len()];
+        let mut remainders: Vec<(f64, usize)> = Vec::with_capacity(components.len());
+        let mut assigned = 0usize;
+        if total_active > 0 && requested_hubs > 0 {
+            for (idx, comp) in components.iter().enumerate() {
+                let exact = (comp.len() as f64 / total_active as f64) * requested_hubs as f64;
+                let mut base = (exact.floor() as usize).min(comp.len());
+                if base == 0 && comp.len() >= 10 && assigned < requested_hubs {
+                    base = 1;
+                }
+                quotas[idx] = base;
+                assigned += base;
+                remainders.push((exact - base as f64, idx));
+            }
+            while assigned > requested_hubs {
+                if let Some((idx, _)) = quotas
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, q)| **q > 1)
+                    .max_by_key(|(_, q)| **q)
+                {
+                    quotas[idx] -= 1;
+                    assigned -= 1;
+                } else {
+                    break;
+                }
+            }
+            remainders.sort_unstable_by(|a, b| b.0.total_cmp(&a.0));
+            for (_, idx) in remainders {
+                if assigned >= requested_hubs {
+                    break;
+                }
+                if quotas[idx] < components[idx].len() {
+                    quotas[idx] += 1;
+                    assigned += 1;
+                }
+            }
+        }
+
+        for (comp, quota) in components.into_iter().zip(quotas.into_iter()) {
+            for st_id in comp.into_iter().take(quota) {
+                if hub_stations.len() >= requested_hubs {
+                    break;
+                }
+                let hidx = hub_stations.len() as u16;
+                hub_stations.push(st_id);
+                station_to_hub[st_id as usize] = hidx;
+            }
         }
 
         let num_hubs = hub_stations.len();
-        let reference_day_idx = find_reference_day(net);
+        let (reference_day_idx, region_ref_days) = find_reference_days_by_region(net);
         let sample_departures = [27_000u32, 36_000u32, 48_600u32, 61_200u32];
 
         let outputs: Vec<RaptorOutput> = (0..num_hubs)
             .into_par_iter()
             .map(|h| {
+                let st_id = hub_stations[h] as usize;
+                let hub_day = net
+                    .stations
+                    .get(st_id)
+                    .and_then(|s| region_ref_days.get(&s.region_id).copied())
+                    .unwrap_or(reference_day_idx);
                 run_forward_hub_raptor(
                     net,
                     h,
                     &hub_stations,
                     &station_to_hub,
-                    reference_day_idx,
+                    hub_day,
                     &sample_departures,
                 )
             })
@@ -1200,14 +1321,87 @@ impl TransferPatternIndex {
         }
     }
 
+    pub fn query_arrive_by(
+        &self,
+        net: &TransitNetwork,
+        origin: &RouteEndpoint,
+        destination: &RouteEndpoint,
+        deadline_utc: DateTime<Utc>,
+        earliest_dep_utc: DateTime<Utc>,
+        origin_tz: &str,
+        rt_delays: &FxHashMap<u32, RealtimeTripDelay>,
+    ) -> Option<Itinerary> {
+        if deadline_utc <= earliest_dep_utc {
+            return None;
+        }
+        let tz: Tz = origin_tz.parse().unwrap_or(chrono_tz::UTC);
+        let fmt_probe = |dt_utc: DateTime<Utc>| -> String {
+            dt_utc.with_timezone(&tz).to_rfc3339()
+        };
+
+        let mut best: Option<(i64, u32, Itinerary)> = None;
+        let mut min_dur_s: Option<i64> = None;
+
+        let run_probe = |probe_utc: DateTime<Utc>, best: &mut Option<(i64, u32, Itinerary)>, min_dur_s: &mut Option<i64>| {
+            let probe = probe_utc.max(earliest_dep_utc);
+            if probe >= deadline_utc {
+                return;
+            }
+            let req = RouteQueryRequest {
+                origin: origin.clone(),
+                destination: destination.clone(),
+                departure_time_iso: fmt_probe(probe),
+                flight_options: None,
+            };
+            for it in self.route(net, &req, rt_delays) {
+                let Ok(dep) = DateTime::parse_from_rfc3339(&it.departure_time_iso) else {
+                    continue;
+                };
+                let Ok(arr) = DateTime::parse_from_rfc3339(&it.arrival_time_iso) else {
+                    continue;
+                };
+                let dep_u = dep.with_timezone(&Utc);
+                let arr_u = arr.with_timezone(&Utc);
+                let dur = (arr_u - dep_u).num_seconds().max(60);
+                *min_dur_s = Some(match *min_dur_s {
+                    Some(prev) => prev.min(dur),
+                    None => dur,
+                });
+                if dep_u >= earliest_dep_utc && arr_u <= deadline_utc {
+                    let dep_ts = dep_u.timestamp();
+                    let replace = match best {
+                        None => true,
+                        Some((b_dep, b_dur, _)) => {
+                            dep_ts > *b_dep || (dep_ts == *b_dep && it.total_duration_sec < *b_dur)
+                        }
+                    };
+                    if replace {
+                        *best = Some((dep_ts, it.total_duration_sec, it));
+                    }
+                }
+            }
+        };
+
+        run_probe(deadline_utc - Duration::minutes(120), &mut best, &mut min_dur_s);
+        if let Some(d) = min_dur_s {
+            let target1 = deadline_utc - Duration::seconds(d + 900);
+            let target2 = deadline_utc - Duration::seconds(d + 240);
+            run_probe(target1, &mut best, &mut min_dur_s);
+            run_probe(target2, &mut best, &mut min_dur_s);
+        }
+        if best.is_none() {
+            run_probe(deadline_utc - Duration::minutes(210), &mut best, &mut min_dur_s);
+            run_probe(earliest_dep_utc, &mut best, &mut min_dur_s);
+        }
+        best.map(|(_, _, it)| it)
+    }
+
     pub fn route(
         &self,
         net: &TransitNetwork,
         req: &RouteQueryRequest,
         rt_delays: &FxHashMap<u32, RealtimeTripDelay>,
     ) -> Vec<Itinerary> {
-        let (day_idx, dep_s, service_date, tz_offset_s) =
-            parse_departure_fast(net, &req.departure_time_iso, req.origin.lon);
         let direct_dist_m = haversine_m(
             req.origin.lat,
             req.origin.lon,
@@ -1220,6 +1414,15 @@ impl TransferPatternIndex {
         if origin_cands.is_empty() || dest_cands.is_empty() {
             return Vec::new();
         }
+
+        let origin_tz = origin_cands
+            .first()
+            .and_then(|c| net.stations.get(c.0 as usize))
+            .map(|s| s.timezone.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("UTC");
+        let (day_idx, dep_s, service_date, tz_offset_s) =
+            parse_departure_fast(net, &req.departure_time_iso, origin_tz);
 
         let bike_access = find_bike_access(net, &req.origin);
 
@@ -1693,25 +1896,40 @@ impl TransferPatternIndex {
 }
 
 fn resolve_endpoint_candidates(net: &TransitNetwork, ep: &RouteEndpoint) -> Vec<(u32, u32, u32)> {
-    let mut cands = Vec::with_capacity(4);
+    let mut cands = Vec::with_capacity(8);
     if let Some(sid) = ep.station_id {
         if (sid as usize) < net.stations.len() {
             cands.push((sid, 0, 0));
-            for fp in net.footpaths_slice(sid).iter().take(1) {
+            for fp in net.footpaths_slice(sid).iter().filter(|f| f.dist_m <= 180).take(3) {
                 cands.push((fp.to_station, fp.walk_s as u32, fp.dist_m as u32));
             }
             return cands;
         }
     }
-    let nearest = net.nearest_stations(ep.lat, ep.lon, 1_500.0, 3);
-    for (sid, dist_m) in nearest {
+    let nearest = net.nearest_stations(ep.lat, ep.lon, 1_500.0, 24);
+    let mut rail_added = 0usize;
+    for &(sid, dist_m) in nearest.iter().take(3) {
         let d = dist_m.round() as u32;
         let walk_s = if d < 40 {
             0
         } else {
             ((dist_m / 1.25).round() as u32).max(60)
         };
+        if (net.stations[sid as usize].modes_mask & 0x3f) != 0 {
+            rail_added += 1;
+        }
         cands.push((sid, walk_s, d));
+    }
+    for &(sid, dist_m) in nearest.iter().skip(3) {
+        if rail_added >= 3 || dist_m > 900.0 {
+            break;
+        }
+        if (net.stations[sid as usize].modes_mask & 0x3f) != 0 {
+            let d = dist_m.round() as u32;
+            let walk_s = ((dist_m / 1.25).round() as u32).max(60);
+            cands.push((sid, walk_s, d));
+            rail_added += 1;
+        }
     }
     cands
 }
@@ -1845,6 +2063,7 @@ fn reconstruct_itinerary(
                         color: "#475569".to_string(),
                         is_dashed: Some(true),
                         notes: Some("Pedestrian access to station".to_string()),
+                        flight_meta: None,
                     });
                 }
             }
@@ -1894,6 +2113,7 @@ fn reconstruct_itinerary(
                     color: "#059669".to_string(),
                     is_dashed: Some(false),
                     notes: Some(format!("Pick up shared bike near {}", bike.name)),
+                    flight_meta: None,
                 });
             }
             LegChoice::Footpath {
@@ -1943,6 +2163,7 @@ fn reconstruct_itinerary(
                     color: "#475569".to_string(),
                     is_dashed: Some(true),
                     notes: Some("Station transfer footpath".to_string()),
+                    flight_meta: None,
                 });
             }
             LegChoice::Transit { conn, .. } => {
@@ -2049,6 +2270,7 @@ fn reconstruct_itinerary(
                     color,
                     is_dashed: None,
                     notes: None,
+                    flight_meta: None,
                 });
             }
             LegChoice::None => {}
@@ -2101,6 +2323,7 @@ fn reconstruct_itinerary(
             color: "#475569".to_string(),
             is_dashed: Some(true),
             notes: Some("Pedestrian walk to destination".to_string()),
+            flight_meta: None,
         });
     }
 
@@ -2183,18 +2406,7 @@ fn reconstruct_itinerary(
         summary_title.push_str("Walk");
     }
 
-    let km = total_transit_dist_m / 1000.0;
-    let fare = if req.origin.lon < -20.0 {
-        if km <= 14.0 {
-            3.75
-        } else if km <= 28.0 {
-            4.75
-        } else {
-            6.75
-        }
-    } else {
-        ((3.0 + km * 0.29).min(118.0) * 10.0).round() / 10.0
-    };
+    let _ = total_transit_dist_m;
 
     Some(Itinerary {
         id: String::new(),
@@ -2208,8 +2420,10 @@ fn reconstruct_itinerary(
         transfers_count: transit_leg_count.saturating_sub(1),
         legs,
         transfers,
-        fare_estimate_chf: fare,
+        fare_estimate: 0.0,
+        fare_currency: None,
         ticketing: None,
+        ticketing_segments: Vec::new(),
     })
 }
 
@@ -2268,16 +2482,21 @@ fn build_direct_walk_itinerary(
             color: "#475569".to_string(),
             is_dashed: Some(true),
             notes: Some("Direct pedestrian route".to_string()),
+            flight_meta: None,
         }],
         transfers: Vec::new(),
-        fare_estimate_chf: 0.0,
+        fare_estimate: 0.0,
+        fare_currency: None,
         ticketing: None,
+        ticketing_segments: Vec::new(),
     }
 }
 
 fn format_platform(raw: &str) -> String {
     let t = raw.trim();
-    if t.starts_with("Pl.") || t.starts_with("Bay") || t.starts_with("Gl.") {
+    if t.contains(' ')
+        || t.chars().take(2).all(|c| c.is_alphabetic()) && t.chars().count() >= 3
+    {
         t.to_string()
     } else {
         format!("Pl. {t}")
@@ -2302,10 +2521,37 @@ fn parse_4_digits(b: &[u8], off: usize) -> Option<i32> {
     Some(a * 100 + c)
 }
 
+fn parse_rfc3339_offset(tail: &[u8]) -> Option<i32> {
+    if tail.len() == 6 && (tail[0] == b'+' || tail[0] == b'-') && tail[3] == b':' {
+        let oh = parse_2_digits(tail, 1)?;
+        let om = parse_2_digits(tail, 4)?;
+        if oh <= 14 && om <= 59 {
+            let secs = (oh * 3600 + om * 60) as i32;
+            return Some(if tail[0] == b'-' { -secs } else { secs });
+        }
+    }
+    None
+}
+
+fn resolve_local_offset_for_tz(nd: NaiveDate, h: u32, mi: u32, se: u32, tz_name: &str) -> i32 {
+    let Ok(tz) = tz_name.parse::<Tz>() else {
+        return 0;
+    };
+    let Some(nt) = NaiveTime::from_hms_opt(h.min(23), mi.min(59), se.min(59)) else {
+        return 0;
+    };
+    let naive = nd.and_time(nt);
+    if let Some(dt) = tz.from_local_datetime(&naive).earliest() {
+        dt.offset().fix().local_minus_utc()
+    } else {
+        Utc::now().with_timezone(&tz).offset().fix().local_minus_utc()
+    }
+}
+
 fn parse_departure_fast(
     net: &TransitNetwork,
     iso: &str,
-    origin_lon: f64,
+    origin_tz: &str,
 ) -> (usize, u32, NaiveDate, i32) {
     let epoch = NaiveDate::parse_from_str(&net.epoch_start_date, "%Y-%m-%d")
         .unwrap_or_else(|_| NaiveDate::from_ymd_opt(2026, 12, 13).unwrap());
@@ -2327,23 +2573,22 @@ fn parse_departure_fast(
         ) {
             if let Some(nd) = NaiveDate::from_ymd_opt(y, mo, d) {
                 let tail = &b[19..];
-                if tail == b"+01:00" || tail == b"+02:00" {
-                    let off_s = if tail[2] == b'2' { 7200 } else { 3600 };
+                if let Some(off_s) = parse_rfc3339_offset(tail) {
                     (nd, h * 3600 + mi * 60 + se, off_s)
-                } else if tail == b"-05:00" || tail == b"-04:00" {
-                    let off_s = if tail[2] == b'4' { -14_400 } else { -18_000 };
+                } else if tail.is_empty() {
+                    let off_s = resolve_local_offset_for_tz(nd, h, mi, se, origin_tz);
                     (nd, h * 3600 + mi * 60 + se, off_s)
                 } else {
-                    parse_departure_fallback(iso, origin_lon)
+                    parse_departure_fallback(iso, origin_tz)
                 }
             } else {
-                parse_departure_fallback(iso, origin_lon)
+                parse_departure_fallback(iso, origin_tz)
             }
         } else {
-            parse_departure_fallback(iso, origin_lon)
+            parse_departure_fallback(iso, origin_tz)
         }
     } else {
-        parse_departure_fallback(iso, origin_lon)
+        parse_departure_fallback(iso, origin_tz)
     };
 
     let diff = (date - epoch).num_days();
@@ -2360,22 +2605,20 @@ fn parse_departure_fast(
     (day_idx, dep_s, date, tz_offset_s)
 }
 
-fn parse_departure_fallback(iso: &str, origin_lon: f64) -> (NaiveDate, u32, i32) {
+fn parse_departure_fallback(iso: &str, origin_tz: &str) -> (NaiveDate, u32, i32) {
     let dt_utc = DateTime::parse_from_rfc3339(iso)
         .map(|d| d.with_timezone(&Utc))
         .unwrap_or_else(|_| Utc::now());
-    if origin_lon < -20.0 {
-        let local = dt_utc.with_timezone(&Toronto);
+    if let Ok(tz) = origin_tz.parse::<Tz>() {
+        let local = dt_utc.with_timezone(&tz);
         let date = local.date_naive();
         let dep_s = local.hour() * 3600 + local.minute() * 60 + local.second();
         let tz_offset_s = local.offset().fix().local_minus_utc();
         (date, dep_s, tz_offset_s)
     } else {
-        let local = dt_utc.with_timezone(&Zurich);
-        let date = local.date_naive();
-        let dep_s = local.hour() * 3600 + local.minute() * 60 + local.second();
-        let tz_offset_s = local.offset().fix().local_minus_utc();
-        (date, dep_s, tz_offset_s)
+        let date = dt_utc.date_naive();
+        let dep_s = dt_utc.hour() * 3600 + dt_utc.minute() * 60 + dt_utc.second();
+        (date, dep_s, 0)
     }
 }
 

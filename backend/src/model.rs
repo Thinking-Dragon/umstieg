@@ -14,6 +14,8 @@ pub const MODE_FERRY: u8 = 10;
 pub const MODE_CABLE_CAR: u8 = 11;
 pub const MODE_FUNICULAR: u8 = 12;
 pub const MODE_OTHER: u8 = 13;
+pub const MODE_FLIGHT: u8 = 14;
+pub const MODE_AIRPORT_PROCESS: u8 = 15;
 
 pub fn parse_mode(s: &str) -> u8 {
     match s {
@@ -30,6 +32,8 @@ pub fn parse_mode(s: &str) -> u8 {
         "ferry" => MODE_FERRY,
         "cable_car" => MODE_CABLE_CAR,
         "funicular" => MODE_FUNICULAR,
+        "flight" => MODE_FLIGHT,
+        "airport_process" => MODE_AIRPORT_PROCESS,
         _ => MODE_OTHER,
     }
 }
@@ -45,22 +49,26 @@ pub fn mode_api_slug(mode: u8) -> &'static str {
         MODE_FERRY => "ferry",
         MODE_CABLE_CAR => "cable_car",
         MODE_FUNICULAR => "funicular",
+        MODE_FLIGHT => "flight",
+        MODE_AIRPORT_PROCESS => "airport_process",
         _ => "bus",
     }
 }
 
 pub fn mode_display_label(mode: u8) -> &'static str {
     match mode {
-        MODE_HIGH_SPEED_RAIL => "ICE / TGV",
-        MODE_INTERCITY_RAIL => "InterCity",
-        MODE_REGIONAL_RAIL | MODE_RACK_RAIL => "RegioExpress",
-        MODE_SUBURBAN_RAIL => "S-Bahn / Rail",
+        MODE_HIGH_SPEED_RAIL => "High-Speed Rail",
+        MODE_INTERCITY_RAIL => "InterCity Rail",
+        MODE_REGIONAL_RAIL | MODE_RACK_RAIL => "Regional Rail",
+        MODE_SUBURBAN_RAIL => "Suburban Rail",
         MODE_METRO => "Metro",
-        MODE_TRAM => "Tram / REM",
+        MODE_TRAM => "Tram / Light Rail",
         MODE_BUS | MODE_COACH | MODE_DEMAND_RESPONSIVE => "Bus",
         MODE_FERRY => "Ferry",
         MODE_CABLE_CAR => "Cable Car",
         MODE_FUNICULAR => "Funicular",
+        MODE_FLIGHT => "Flight",
+        MODE_AIRPORT_PROCESS => "Airport",
         _ => "Transit",
     }
 }
@@ -77,6 +85,8 @@ pub fn mode_default_color(mode: u8) -> &'static str {
         MODE_FERRY => "#0e7490",
         MODE_CABLE_CAR => "#15803d",
         MODE_FUNICULAR => "#166534",
+        MODE_FLIGHT => "#0284c7",
+        MODE_AIRPORT_PROCESS => "#0f766e",
         _ => "#475569",
     }
 }
@@ -90,7 +100,8 @@ pub struct Station {
     pub lon: f32,
     pub default_min_transfer_s: u16,
     pub modes_mask: u16,
-    pub in_switzerland: bool,
+    pub region_id: String,
+    pub timezone: String,
     pub rank: u32,
 }
 
@@ -98,6 +109,7 @@ pub struct Station {
 pub struct Agency {
     pub id: u32,
     pub name: String,
+    pub timezone: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -423,18 +435,39 @@ impl TransitNetwork {
         )
     }
 
-    pub fn search_stations(&self, query: &str, limit: usize) -> Vec<StationSearchHit> {
+    pub fn search_stations(
+        &self,
+        query: &str,
+        user_lat: Option<f64>,
+        user_lon: Option<f64>,
+        limit: usize,
+    ) -> Vec<StationSearchHit> {
         let folded = fold_text(query);
         if folded.is_empty() {
+            if let (Some(ulat), Some(ulon)) = (user_lat, user_lon) {
+                let near = self.nearest_stations(ulat, ulon, 25_000.0, limit);
+                if !near.is_empty() {
+                    return near
+                        .into_iter()
+                        .map(|(id, dist)| {
+                            StationSearchHit::from_station(
+                                &self.stations[id as usize],
+                                Some(dist.round() as u32),
+                            )
+                        })
+                        .collect();
+                }
+            }
             return self
                 .rank_order
                 .iter()
                 .take(limit)
-                .map(|&id| StationSearchHit::from_station(&self.stations[id as usize]))
+                .map(|&id| StationSearchHit::from_station(&self.stations[id as usize], None))
                 .collect();
         }
         let tokens: Vec<&str> = folded.split_whitespace().collect();
-        let mut scored: Vec<(i64, u32)> = Vec::with_capacity(64);
+        let space_folded = format!(" {folded}");
+        let mut scored: Vec<(i64, u32, Option<u32>)> = Vec::with_capacity(64);
 
         for st in &self.stations {
             let nf = &st.name_folded;
@@ -446,20 +479,33 @@ impl TransitNetwork {
                 score += if st.rank >= 20 { 5000 } else { 800 };
             } else if nf.starts_with(&folded) {
                 score += 2200;
-            } else if nf.contains(&format!(" {folded}")) {
+            } else if nf.contains(&space_folded) {
                 score += 1200;
             }
             if (st.modes_mask & 0x3f) != 0 {
                 score += 900;
             }
-            scored.push((score, st.id));
+            let dist_opt = if let (Some(ulat), Some(ulon)) = (user_lat, user_lon) {
+                let d = haversine_m(ulat, ulon, st.lat as f64, st.lon as f64);
+                if d < 15_000.0 {
+                    score += 1500 + ((1.0 - d / 15_000.0) * 2500.0) as i64;
+                } else if d < 60_000.0 {
+                    score += ((1.0 - d / 60_000.0) * 1200.0) as i64;
+                } else if d > 250_000.0 {
+                    score -= 1800;
+                }
+                Some(d.round() as u32)
+            } else {
+                None
+            };
+            scored.push((score, st.id, dist_opt));
         }
 
         scored.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         scored
             .into_iter()
             .take(limit)
-            .map(|(_, id)| StationSearchHit::from_station(&self.stations[id as usize]))
+            .map(|(_, id, dist)| StationSearchHit::from_station(&self.stations[id as usize], dist))
             .collect()
     }
 
@@ -615,18 +661,25 @@ pub struct StationSearchHit {
     pub lat: f64,
     pub lon: f64,
     pub modes_mask: u16,
+    pub region_id: String,
+    pub timezone: String,
     pub rank: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub distance_m: Option<u32>,
 }
 
 impl StationSearchHit {
-    pub fn from_station(st: &Station) -> Self {
+    pub fn from_station(st: &Station, distance_m: Option<u32>) -> Self {
         Self {
             id: st.id,
             name: st.name.clone(),
-            lat: st.lat as f64,
-            lon: st.lon as f64,
+            lat: ((st.lat as f64) * 100_000.0).round() / 100_000.0,
+            lon: ((st.lon as f64) * 100_000.0).round() / 100_000.0,
             modes_mask: st.modes_mask,
+            region_id: st.region_id.clone(),
+            timezone: st.timezone.clone(),
             rank: st.rank,
+            distance_m,
         }
     }
 }
@@ -641,12 +694,58 @@ pub struct RouteEndpoint {
     pub station_id: Option<u32>,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum FlightModePreference {
+    #[default]
+    Auto,
+    Off,
+    Prefer,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub struct UserFlightSpec {
+    pub departure_iata: String,
+    pub arrival_iata: String,
+    #[serde(default)]
+    pub flight_number: Option<String>,
+    #[serde(default)]
+    pub airline_name: Option<String>,
+    pub departure_time_iso: String,
+    #[serde(default)]
+    pub arrival_time_iso: Option<String>,
+    #[serde(default)]
+    pub departure_terminal: Option<String>,
+    #[serde(default)]
+    pub departure_gate: Option<String>,
+    #[serde(default)]
+    pub arrival_terminal: Option<String>,
+    #[serde(default)]
+    pub arrival_gate: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub struct FlightQueryOptions {
+    #[serde(default)]
+    pub mode: FlightModePreference,
+    #[serde(default)]
+    pub has_checked_bag: bool,
+    #[serde(default)]
+    pub trusted_traveler: bool,
+    #[serde(default)]
+    pub user_flight: Option<UserFlightSpec>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RouteQueryRequest {
     pub origin: RouteEndpoint,
     pub destination: RouteEndpoint,
     pub departure_time_iso: String,
+    #[serde(default)]
+    pub flight_options: Option<FlightQueryOptions>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -662,6 +761,83 @@ pub struct RouteStopPoint {
     pub platform: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub is_transfer: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AirportLiveAlert {
+    pub iata: String,
+    pub kind: String,
+    pub summary: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avg_delay_min: Option<u32>,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AirportWeatherSummary {
+    pub icao: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temp_c: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub wind_kt: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flight_category: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weather_text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub observed_at_iso: Option<String>,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlightLegMeta {
+    pub departure_iata: String,
+    pub arrival_iata: String,
+    pub departure_airport_name: String,
+    pub arrival_airport_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub flight_number: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub carrier_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub codeshares: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub departure_terminal: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub departure_gate: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub departure_gate_coord: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrival_terminal: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrival_gate: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrival_gate_coord: Option<[f64; 2]>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub baggage_carousel: Option<String>,
+    pub status: String,
+    pub schedule_kind: String,
+    pub gate_confidence: String,
+    pub data_source: String,
+    pub is_international: bool,
+    pub us_preclearance: bool,
+    pub departure_buffer_min: u32,
+    pub arrival_buffer_min: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub co2_kg_estimate: Option<u32>,
+    pub departure_fids_url: String,
+    pub arrival_fids_url: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alerts: Vec<AirportLiveAlert>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub departure_weather: Option<AirportWeatherSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrival_weather: Option<AirportWeatherSummary>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live_updated_at_iso: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -687,6 +863,8 @@ pub struct TripLeg {
     pub is_dashed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub notes: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flight_meta: Option<FlightLegMeta>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -726,6 +904,8 @@ pub struct TicketingInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reduced_label: Option<String>,
     pub zones: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub zone_tones: Vec<String>,
     pub zones_summary: String,
     pub travel_date: String,
     pub valid_from_iso: String,
@@ -750,9 +930,13 @@ pub struct Itinerary {
     pub transfers_count: u32,
     pub legs: Vec<TripLeg>,
     pub transfers: Vec<TransferSegment>,
-    pub fare_estimate_chf: f64,
+    pub fare_estimate: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fare_currency: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ticketing: Option<TicketingInfo>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ticketing_segments: Vec<TicketingInfo>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -777,24 +961,30 @@ pub fn haversine_m(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
 pub fn fold_text(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for ch in input.chars() {
-        let lower = ch.to_lowercase();
-        for lc in lower {
-            let mapped = match lc {
-                'ä' | 'à' | 'á' | 'â' | 'ã' | 'å' => 'a',
-                'ë' | 'è' | 'é' | 'ê' => 'e',
-                'ï' | 'ì' | 'í' | 'î' => 'i',
-                'ö' | 'ò' | 'ó' | 'ô' | 'õ' => 'o',
-                'ü' | 'ù' | 'ú' | 'û' => 'u',
-                'ç' => 'c',
-                'ñ' => 'n',
-                'ß' => {
-                    out.push('s');
-                    's'
-                }
-                c if c.is_alphanumeric() => c,
-                _ => ' ',
-            };
-            out.push(mapped);
+        for lc in ch.to_lowercase() {
+            match lc {
+                'ä' | 'à' | 'á' | 'â' | 'ã' | 'å' | 'ā' | 'ă' | 'ą' => out.push('a'),
+                'ë' | 'è' | 'é' | 'ê' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => out.push('e'),
+                'ï' | 'ì' | 'í' | 'î' | 'ĩ' | 'ī' | 'į' | 'ı' => out.push('i'),
+                'ö' | 'ò' | 'ó' | 'ô' | 'õ' | 'ø' | 'ō' | 'ő' => out.push('o'),
+                'ü' | 'ù' | 'ú' | 'û' | 'ũ' | 'ū' | 'ů' | 'ű' | 'ų' => out.push('u'),
+                'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => out.push('c'),
+                'ñ' | 'ń' | 'ņ' | 'ň' => out.push('n'),
+                'ý' | 'ÿ' => out.push('y'),
+                'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => out.push('s'),
+                'ź' | 'ż' | 'ž' => out.push('z'),
+                'ł' | 'ĺ' | 'ļ' | 'ľ' => out.push('l'),
+                'ŕ' | 'ŗ' | 'ř' => out.push('r'),
+                'ď' | 'đ' | 'ð' => out.push('d'),
+                'ţ' | 'ť' | 'ț' => out.push('t'),
+                'ğ' | 'ĝ' | 'ġ' | 'ģ' => out.push('g'),
+                'ß' => out.push_str("ss"),
+                'æ' => out.push_str("ae"),
+                'œ' => out.push_str("oe"),
+                'þ' => out.push_str("th"),
+                c if c.is_alphanumeric() => out.push(c),
+                _ => out.push(' '),
+            }
         }
     }
     out.split_whitespace().collect::<Vec<_>>().join(" ")
