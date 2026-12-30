@@ -43,7 +43,7 @@ spec:
                       name: umstieg-config
                       key: UMSTIEG_HUBS
                 - name: UMSTIEG_KEEP_RELEASES
-                  value: "3"
+                  value: "2"
               volumeMounts:
                 - name: datasets
                   mountPath: /data/datasets
