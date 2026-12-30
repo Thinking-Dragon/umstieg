@@ -8,7 +8,7 @@ server {
     gzip on;
     gzip_vary on;
     gzip_min_length 1024;
-    gzip_types text/plain text/css application/json application/javascript text/xml application/xml image/svg+xml;
+    gzip_types text/plain text/css application/json application/javascript text/javascript text/xml application/xml image/svg+xml;
 
     location = /healthz {
         access_log off;
@@ -28,7 +28,15 @@ server {
         proxy_read_timeout 30s;
     }
 
-    location ~* \.(js|mjs|css|woff2|png|svg|ico)$ {
+    location ~* \.mjs$ {
+        types { }
+        default_type text/javascript;
+        expires 30d;
+        add_header Cache-Control "public, immutable";
+        try_files $uri =404;
+    }
+
+    location ~* \.(js|css|woff2|png|svg|ico)$ {
         expires 30d;
         add_header Cache-Control "public, immutable";
         try_files $uri =404;
