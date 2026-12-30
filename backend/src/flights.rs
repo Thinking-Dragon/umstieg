@@ -1997,3 +1997,905 @@ async fn fetch_afklm_flights(
     }
     Ok(out)
 }
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlightLookupRequest {
+    pub flight_number: String,
+    #[serde(default)]
+    pub date: String,
+    #[serde(default)]
+    pub departure_iata: Option<String>,
+    #[serde(default)]
+    pub arrival_iata: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FlightLookupResponse {
+    pub found_live: bool,
+    pub flight_number: String,
+    pub carrier_iata: String,
+    pub airline_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub departure_iata: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrival_iata: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub departure_time_iso: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrival_time_iso: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub estimated_duration_min: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub departure_terminal: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub departure_gate: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrival_terminal: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arrival_gate: Option<String>,
+    pub status: String,
+    pub data_source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookedFlightLegInput {
+    #[serde(default)]
+    pub flight_number: String,
+    pub departure_iata: String,
+    pub arrival_iata: String,
+    pub departure_time_iso: String,
+    #[serde(default)]
+    pub arrival_time_iso: Option<String>,
+    #[serde(default)]
+    pub departure_terminal: Option<String>,
+    #[serde(default)]
+    pub departure_gate: Option<String>,
+    #[serde(default)]
+    pub arrival_terminal: Option<String>,
+    #[serde(default)]
+    pub arrival_gate: Option<String>,
+    #[serde(default)]
+    pub booking_ref: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiLegFlightRouteRequest {
+    pub origin: RouteEndpoint,
+    pub destination: RouteEndpoint,
+    pub flights: Vec<BookedFlightLegInput>,
+    #[serde(default)]
+    pub has_checked_bag: bool,
+    #[serde(default)]
+    pub trusted_traveler: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoverValidation {
+    pub after_leg_index: usize,
+    pub from_iata: String,
+    pub to_iata: String,
+    pub layover_min: i64,
+    pub mct_min: u32,
+    pub status: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MultiLegFlightRouteResponse {
+    pub query_id: String,
+    pub computed_at_iso: String,
+    pub layovers: Vec<LayoverValidation>,
+    pub itineraries: Vec<Itinerary>,
+}
+
+fn carrier_from_flight_number(raw: &str) -> (String, String, String) {
+    let cleaned: String = raw
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    let carrier: String = cleaned.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+    let code = if carrier.len() >= 2 {
+        carrier[..2].to_string()
+    } else {
+        cleaned.chars().take(2).collect()
+    };
+    let name = match code.as_str() {
+        "LX" => "SWISS",
+        "LH" => "Lufthansa",
+        "OS" => "Austrian Airlines",
+        "SN" => "Brussels Airlines",
+        "AC" => "Air Canada",
+        "WS" => "WestJet",
+        "PD" => "Porter Airlines",
+        "TS" => "Air Transat",
+        "AF" => "Air France",
+        "KL" => "KLM",
+        "BA" => "British Airways",
+        "UA" => "United Airlines",
+        "DL" => "Delta Air Lines",
+        "AA" => "American Airlines",
+        "B6" => "JetBlue",
+        "AS" => "Alaska Airlines",
+        "DY" => "Norwegian",
+        "SK" => "SAS",
+        "EK" => "Emirates",
+        "QR" => "Qatar Airways",
+        "TK" => "Turkish Airlines",
+        "IB" => "Iberia",
+        "AZ" => "ITA Airways",
+        "TP" => "TAP Air Portugal",
+        "EI" => "Aer Lingus",
+        "FI" => "Icelandair",
+        _ => "Commercial Airline",
+    };
+    (cleaned, code, name.to_string())
+}
+
+impl AirportRegistry {
+    pub fn lookup_flight(&self, req: &FlightLookupRequest) -> FlightLookupResponse {
+        let (cleaned_fn, carrier_iata, airline_name) = carrier_from_flight_number(&req.flight_number);
+        let live = self.live_state.read();
+        if !cleaned_fn.is_empty() {
+            if let Some(rec) = live
+                .live_flights
+                .iter()
+                .find(|f| f.flight_number.to_ascii_uppercase() == cleaned_fn)
+            {
+                let dep_tz: Tz = self
+                    .by_iata(&rec.departure_iata)
+                    .and_then(|a| a.timezone.parse().ok())
+                    .unwrap_or(chrono_tz::UTC);
+                let arr_tz: Tz = self
+                    .by_iata(&rec.arrival_iata)
+                    .and_then(|a| a.timezone.parse().ok())
+                    .unwrap_or(chrono_tz::UTC);
+                let dep_dt = rec.estimated_dep_utc.unwrap_or(rec.scheduled_dep_utc);
+                let arr_dt = rec.estimated_arr_utc.unwrap_or(rec.scheduled_arr_utc);
+                let dur_min = ((arr_dt - dep_dt).num_minutes().max(25)) as u32;
+                return FlightLookupResponse {
+                    found_live: true,
+                    flight_number: rec.flight_number.clone(),
+                    carrier_iata: rec.operating_carrier.clone(),
+                    airline_name: if rec.carrier_name.is_empty() {
+                        airline_name
+                    } else {
+                        rec.carrier_name.clone()
+                    },
+                    departure_iata: Some(rec.departure_iata.clone()),
+                    arrival_iata: Some(rec.arrival_iata.clone()),
+                    departure_time_iso: Some(dep_dt.with_timezone(&dep_tz).to_rfc3339()),
+                    arrival_time_iso: Some(arr_dt.with_timezone(&arr_tz).to_rfc3339()),
+                    estimated_duration_min: Some(dur_min),
+                    departure_terminal: rec.departure_terminal.clone(),
+                    departure_gate: rec.departure_gate.clone(),
+                    arrival_terminal: rec.arrival_terminal.clone(),
+                    arrival_gate: rec.arrival_gate.clone(),
+                    status: rec.status.clone(),
+                    data_source: rec.data_source.clone(),
+                };
+            }
+        }
+        drop(live);
+
+        let dep_iata = req
+            .departure_iata
+            .as_deref()
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| !s.is_empty());
+        let arr_iata = req
+            .arrival_iata
+            .as_deref()
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| !s.is_empty());
+        let est_min = match (
+            dep_iata.as_deref().and_then(|c| self.by_iata(c)),
+            arr_iata.as_deref().and_then(|c| self.by_iata(c)),
+        ) {
+            (Some(d), Some(a)) => {
+                let km = haversine_m(d.lat, d.lon, a.lat, a.lon) / 1000.0;
+                Some(estimate_block_minutes(km))
+            }
+            _ => None,
+        };
+
+        FlightLookupResponse {
+            found_live: false,
+            flight_number: cleaned_fn,
+            carrier_iata,
+            airline_name,
+            departure_iata: dep_iata,
+            arrival_iata: arr_iata,
+            departure_time_iso: None,
+            arrival_time_iso: None,
+            estimated_duration_min: est_min,
+            departure_terminal: None,
+            departure_gate: None,
+            arrival_terminal: None,
+            arrival_gate: None,
+            status: "manual_schedule".to_string(),
+            data_source: "Carrier Registry + Great-Circle Estimate".to_string(),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn compose_multi_leg_flight_itineraries(
+        &self,
+        network: &TransitNetwork,
+        tp_index: &TransferPatternIndex,
+        walk_graph: Option<&WalkGraph>,
+        regions: &RegionRegistry,
+        tariffs: &TariffRegistry,
+        req: &MultiLegFlightRouteRequest,
+        rt_delays: &FxHashMap<u32, RealtimeTripDelay>,
+    ) -> Result<(Vec<LayoverValidation>, Vec<Itinerary>), String> {
+        if req.flights.is_empty() || req.flights.len() > 6 {
+            return Err("provide between 1 and 6 consecutive flight legs".to_string());
+        }
+
+        struct ResolvedFlight<'a> {
+            input: &'a BookedFlightLegInput,
+            dep_ap: &'a AirportConfig,
+            arr_ap: &'a AirportConfig,
+            dep_utc: DateTime<Utc>,
+            arr_utc: DateTime<Utc>,
+            dep_tz: Tz,
+            arr_tz: Tz,
+            air_km: f64,
+            is_international: bool,
+            us_preclearance: bool,
+        }
+
+        let mut resolved: Vec<ResolvedFlight> = Vec::with_capacity(req.flights.len());
+        for fl in &req.flights {
+            let dep_ap = self
+                .by_iata(&fl.departure_iata)
+                .ok_or_else(|| format!("unknown departure airport IATA: {}", fl.departure_iata))?;
+            let arr_ap = self
+                .by_iata(&fl.arrival_iata)
+                .ok_or_else(|| format!("unknown arrival airport IATA: {}", fl.arrival_iata))?;
+            if dep_ap.iata == arr_ap.iata {
+                return Err(format!("flight departure and arrival airport cannot both be {}", dep_ap.iata));
+            }
+            let dep_tz: Tz = dep_ap.timezone.parse().unwrap_or(chrono_tz::UTC);
+            let arr_tz: Tz = arr_ap.timezone.parse().unwrap_or(chrono_tz::UTC);
+            let dep_utc = parse_query_utc(&fl.departure_time_iso, &dep_ap.timezone);
+            let air_km = haversine_m(dep_ap.lat, dep_ap.lon, arr_ap.lat, arr_ap.lon) / 1000.0;
+            let block_min = estimate_block_minutes(air_km);
+            let mut arr_utc = fl
+                .arrival_time_iso
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .map(|s| parse_query_utc(s, &arr_ap.timezone))
+                .unwrap_or_else(|| dep_utc + ChronoDuration::minutes(block_min as i64));
+            if arr_utc <= dep_utc {
+                arr_utc += ChronoDuration::days(1);
+            }
+            let is_international = dep_ap.country_code != arr_ap.country_code;
+            let us_preclearance = dep_ap.us_preclearance && arr_ap.country_code == "US";
+            resolved.push(ResolvedFlight {
+                input: fl,
+                dep_ap,
+                arr_ap,
+                dep_utc,
+                arr_utc,
+                dep_tz,
+                arr_tz,
+                air_km,
+                is_international,
+                us_preclearance,
+            });
+        }
+
+        let mut layovers: Vec<LayoverValidation> = Vec::new();
+        let mut inter_airport_transfers: Vec<Option<Itinerary>> = vec![None; resolved.len().saturating_sub(1)];
+
+        let airport_ep = |ap: &AirportConfig| -> RouteEndpoint {
+            self.resolve_airport_station(network, ap).unwrap_or(RouteEndpoint {
+                label: format!("{} ({})", ap.name, ap.iata),
+                lat: ap.lat,
+                lon: ap.lon,
+                station_id: None,
+            })
+        };
+
+        for i in 0..resolved.len().saturating_sub(1) {
+            let cur = &resolved[i];
+            let next = &resolved[i + 1];
+            let layover_min = (next.dep_utc - cur.arr_utc).num_minutes();
+            let same_ap = cur.arr_ap.iata == next.dep_ap.iata;
+            if same_ap {
+                let mut mct_min = match (cur.is_international, next.is_international) {
+                    (false, false) => cur.arr_ap.mct_min.dom_to_dom.max(35),
+                    (false, true) => cur.arr_ap.mct_min.dom_to_intl.max(50),
+                    (true, false) => cur.arr_ap.mct_min.intl_to_dom.max(55),
+                    (true, true) => cur.arr_ap.mct_min.intl_to_intl.max(55),
+                };
+                if next.us_preclearance {
+                    mct_min += 20;
+                }
+                let (status, message) = if layover_min < 15 {
+                    (
+                        "invalid".to_string(),
+                        format!(
+                            "Negative or impossible {} min connection at {}",
+                            layover_min, cur.arr_ap.iata
+                        ),
+                    )
+                } else if layover_min < mct_min as i64 {
+                    (
+                        "tight".to_string(),
+                        format!(
+                            "{}m layover at {} is below recommended {}m MCT",
+                            layover_min, cur.arr_ap.iata, mct_min
+                        ),
+                    )
+                } else {
+                    (
+                        "ok".to_string(),
+                        format!(
+                            "{}h {}m layover at {} · MCT OK ({}m min)",
+                            layover_min / 60,
+                            layover_min % 60,
+                            cur.arr_ap.iata,
+                            mct_min
+                        ),
+                    )
+                };
+                layovers.push(LayoverValidation {
+                    after_leg_index: i,
+                    from_iata: cur.arr_ap.iata.clone(),
+                    to_iata: next.dep_ap.iata.clone(),
+                    layover_min,
+                    mct_min,
+                    status,
+                    message,
+                });
+            } else {
+                let xfer_dep = cur.arr_utc + ChronoDuration::minutes(35);
+                let xfer_req = RouteQueryRequest {
+                    origin: airport_ep(cur.arr_ap),
+                    destination: airport_ep(next.dep_ap),
+                    departure_time_iso: xfer_dep.with_timezone(&cur.arr_tz).to_rfc3339(),
+                    flight_options: None,
+                };
+                let mut xfer_its = tp_index.route(network, &xfer_req, rt_delays);
+                if let Some(best_x) = xfer_its.first_mut() {
+                    if let Some(wg) = walk_graph {
+                        wg.enhance_itinerary(best_x);
+                    }
+                    tariffs.attach_ticketing(best_x);
+                    inter_airport_transfers[i] = Some(best_x.clone());
+                }
+                let xfer_min = inter_airport_transfers[i]
+                    .as_ref()
+                    .map(|it| (it.total_duration_sec / 60) as u32)
+                    .unwrap_or(60);
+                let mct_min = xfer_min + 90;
+                let status = if layover_min < mct_min as i64 {
+                    "tight".to_string()
+                } else {
+                    "inter_airport".to_string()
+                };
+                layovers.push(LayoverValidation {
+                    after_leg_index: i,
+                    from_iata: cur.arr_ap.iata.clone(),
+                    to_iata: next.dep_ap.iata.clone(),
+                    layover_min,
+                    mct_min,
+                    status,
+                    message: format!(
+                        "Airport transfer {} -> {} ({}m transit + buffer, {}m available)",
+                        cur.arr_ap.iata, next.dep_ap.iata, xfer_min, layover_min
+                    ),
+                });
+            }
+        }
+
+        let first = &resolved[0];
+        let last = &resolved[resolved.len() - 1];
+        let (base_dep_buf, _) = compute_buffers_min(
+            first.dep_ap,
+            first.arr_ap,
+            first.is_international,
+            first.us_preclearance,
+            req.has_checked_bag,
+            req.trusted_traveler,
+        );
+        let (_, base_arr_buf) = compute_buffers_min(
+            last.dep_ap,
+            last.arr_ap,
+            last.is_international,
+            last.us_preclearance,
+            req.has_checked_bag,
+            req.trusted_traveler,
+        );
+
+        let dep_station_ep = airport_ep(first.dep_ap);
+        let arr_station_ep = airport_ep(last.arr_ap);
+
+        let orig_to_first_ap_m = haversine_m(
+            req.origin.lat,
+            req.origin.lon,
+            first.dep_ap.lat,
+            first.dep_ap.lon,
+        );
+        let last_ap_to_dest_m = haversine_m(
+            last.arr_ap.lat,
+            last.arr_ap.lon,
+            req.destination.lat,
+            req.destination.lon,
+        );
+
+        let egress_dep_utc = last.arr_utc + ChronoDuration::minutes(base_arr_buf as i64);
+        let mut egress_opts: Vec<Option<Itinerary>> = Vec::new();
+        if last_ap_to_dest_m > 450.0 {
+            let egress_req = RouteQueryRequest {
+                origin: arr_station_ep.clone(),
+                destination: req.destination.clone(),
+                departure_time_iso: egress_dep_utc.with_timezone(&last.arr_tz).to_rfc3339(),
+                flight_options: None,
+            };
+            let mut found = tp_index.route(network, &egress_req, rt_delays);
+            for it in found.iter_mut().take(2) {
+                if let Some(wg) = walk_graph {
+                    wg.enhance_itinerary(it);
+                }
+                tariffs.attach_ticketing(it);
+                egress_opts.push(Some(it.clone()));
+            }
+        }
+        if egress_opts.is_empty() {
+            egress_opts.push(None);
+        }
+
+        let live = self.live_state.read().clone();
+        let buffer_variants: &[(i64, &str)] = &[(0, "Recommended"), (30, "Extra Buffer (+30m)")];
+        let mut proposals: Vec<Itinerary> = Vec::new();
+
+        for (v_idx, &(extra_buf, variant_tag)) in buffer_variants.iter().enumerate() {
+            let dep_buf_min = base_dep_buf + extra_buf as u32;
+            let arrive_by_utc = first.dep_utc - ChronoDuration::minutes(dep_buf_min as i64);
+            let mut access_it: Option<Itinerary> = None;
+            if orig_to_first_ap_m > 450.0 {
+                let earliest_utc = arrive_by_utc - ChronoDuration::hours(4);
+                if let Some(mut best_a) = tp_index.query_arrive_by(
+                    network,
+                    &req.origin,
+                    &dep_station_ep,
+                    arrive_by_utc,
+                    earliest_utc,
+                    &first.dep_ap.timezone,
+                    rt_delays,
+                ) {
+                    if let Some(wg) = walk_graph {
+                        wg.enhance_itinerary(&mut best_a);
+                    }
+                    tariffs.attach_ticketing(&mut best_a);
+                    access_it = Some(best_a);
+                }
+            }
+
+            let egress_it = egress_opts
+                .get(v_idx.min(egress_opts.len() - 1))
+                .cloned()
+                .flatten()
+                .or_else(|| egress_opts[0].clone());
+
+            let mut legs: Vec<TripLeg> = Vec::new();
+            let mut transfers: Vec<TransferSegment> = Vec::new();
+            let mut ticketing_segments: Vec<TicketingInfo> = Vec::new();
+            let mut total_walk_sec = 0u32;
+            let mut total_walk_m = 0u32;
+
+            let access_arr_utc = if let Some(ref a_it) = access_it {
+                total_walk_sec += a_it.total_walk_sec;
+                total_walk_m += a_it.total_walk_m;
+                legs.extend(a_it.legs.iter().cloned());
+                transfers.extend(a_it.transfers.iter().cloned());
+                if let Some(t) = a_it.ticketing.clone() {
+                    ticketing_segments.push(t);
+                }
+                DateTime::parse_from_rfc3339(&a_it.arrival_time_iso)
+                    .ok()
+                    .map(|d| d.with_timezone(&Utc))
+                    .unwrap_or(arrive_by_utc)
+            } else {
+                arrive_by_utc
+            };
+
+            let first_gate = first
+                .input
+                .departure_gate
+                .as_deref()
+                .and_then(|g| self.lookup_gate(&first.dep_ap.iata, g));
+            let first_gate_lat = first_gate.as_ref().map(|g| g.lat).unwrap_or(first.dep_ap.lat);
+            let first_gate_lon = first_gate.as_ref().map(|g| g.lon).unwrap_or(first.dep_ap.lon);
+            let dep_proc_dur_s = (first.dep_utc - access_arr_utc)
+                .num_seconds()
+                .max((dep_buf_min * 60) as i64) as u32;
+
+            legs.push(TripLeg {
+                id: String::new(),
+                mode: "airport_process".to_string(),
+                mode_label: "Airport Check-in".to_string(),
+                line_short_name: Some(first.dep_ap.iata.clone()),
+                headsign: Some(if first.is_international {
+                    "International Departures".to_string()
+                } else {
+                    "Departures & Security".to_string()
+                }),
+                operator: Some(first.dep_ap.name.clone()),
+                from: RouteStopPoint {
+                    name: dep_station_ep.label.clone(),
+                    lat: dep_station_ep.lat,
+                    lon: dep_station_ep.lon,
+                    time_iso: access_arr_utc.with_timezone(&first.dep_tz).to_rfc3339(),
+                    station_id: dep_station_ep.station_id,
+                    platform: None,
+                    is_transfer: if legs.is_empty() { None } else { Some(true) },
+                },
+                to: RouteStopPoint {
+                    name: format!("{} ({})", first.dep_ap.name, first.dep_ap.iata),
+                    lat: first_gate_lat,
+                    lon: first_gate_lon,
+                    time_iso: first.dep_utc.with_timezone(&first.dep_tz).to_rfc3339(),
+                    station_id: None,
+                    platform: format_gate_platform(
+                        first.input.departure_terminal.as_deref(),
+                        first.input.departure_gate.as_deref(),
+                    ),
+                    is_transfer: Some(true),
+                },
+                intermediate_stops: Vec::new(),
+                duration_sec: dep_proc_dur_s,
+                distance_m: haversine_m(dep_station_ep.lat, dep_station_ep.lon, first_gate_lat, first_gate_lon)
+                    .round()
+                    .clamp(120.0, 2500.0) as u32,
+                geometry: vec![
+                    [dep_station_ep.lat, dep_station_ep.lon],
+                    [first_gate_lat, first_gate_lon],
+                ],
+                color: "#0f766e".to_string(),
+                is_dashed: Some(true),
+                notes: Some(if first.us_preclearance {
+                    "Check-in · Security · US CBP Preclearance".to_string()
+                } else if first.is_international {
+                    "Check-in · Security · Passport control".to_string()
+                } else {
+                    "Check-in · Security screening".to_string()
+                }),
+                flight_meta: None,
+            });
+
+            let mut chain_labels: Vec<String> = Vec::new();
+            for (idx, fl) in resolved.iter().enumerate() {
+                let (clean_fn, _carrier_iata, airline_name) =
+                    carrier_from_flight_number(&fl.input.flight_number);
+                let line_label = if !clean_fn.is_empty() {
+                    clean_fn.clone()
+                } else {
+                    format!("{}→{}", fl.dep_ap.iata, fl.arr_ap.iata)
+                };
+                chain_labels.push(line_label.clone());
+
+                let dep_gate_coord = fl
+                    .input
+                    .departure_gate
+                    .as_deref()
+                    .and_then(|g| self.lookup_gate(&fl.dep_ap.iata, g));
+                let arr_gate_coord = fl
+                    .input
+                    .arrival_gate
+                    .as_deref()
+                    .and_then(|g| self.lookup_gate(&fl.arr_ap.iata, g));
+                let d_lat = dep_gate_coord.as_ref().map(|g| g.lat).unwrap_or(fl.dep_ap.lat);
+                let d_lon = dep_gate_coord.as_ref().map(|g| g.lon).unwrap_or(fl.dep_ap.lon);
+                let a_lat = arr_gate_coord.as_ref().map(|g| g.lat).unwrap_or(fl.arr_ap.lat);
+                let a_lon = arr_gate_coord.as_ref().map(|g| g.lon).unwrap_or(fl.arr_ap.lon);
+
+                let dep_alerts = live.alerts_by_iata.get(&fl.dep_ap.iata).cloned().unwrap_or_default();
+                let arr_alerts = live.alerts_by_iata.get(&fl.arr_ap.iata).cloned().unwrap_or_default();
+                let mut alerts = dep_alerts;
+                alerts.extend(arr_alerts);
+
+                let dep_weather = live.weather_by_icao.get(&fl.dep_ap.icao).cloned();
+                let arr_weather = live.weather_by_icao.get(&fl.arr_ap.icao).cloned();
+
+                let flight_dur_s = (fl.arr_utc - fl.dep_utc).num_seconds().max(1200) as u32;
+                let arc_geom = great_circle_arc(d_lat, d_lon, a_lat, a_lon, 64);
+                let co2_kg = ((fl.air_km * if fl.air_km > 1500.0 { 0.092 } else { 0.118 }).round() as u32).max(18);
+                let (fl_dep_buf, fl_arr_buf) = compute_buffers_min(
+                    fl.dep_ap,
+                    fl.arr_ap,
+                    fl.is_international,
+                    fl.us_preclearance,
+                    req.has_checked_bag,
+                    req.trusted_traveler,
+                );
+
+                legs.push(TripLeg {
+                    id: String::new(),
+                    mode: "flight".to_string(),
+                    mode_label: "Flight".to_string(),
+                    line_short_name: Some(line_label.clone()),
+                    headsign: Some(format!("{} ({})", fl.arr_ap.city, fl.arr_ap.iata)),
+                    operator: Some(airline_name.clone()),
+                    from: RouteStopPoint {
+                        name: format!("{} ({})", fl.dep_ap.name, fl.dep_ap.iata),
+                        lat: d_lat,
+                        lon: d_lon,
+                        time_iso: fl.dep_utc.with_timezone(&fl.dep_tz).to_rfc3339(),
+                        station_id: None,
+                        platform: format_gate_platform(
+                            fl.input.departure_terminal.as_deref(),
+                            fl.input.departure_gate.as_deref(),
+                        ),
+                        is_transfer: Some(true),
+                    },
+                    to: RouteStopPoint {
+                        name: format!("{} ({})", fl.arr_ap.name, fl.arr_ap.iata),
+                        lat: a_lat,
+                        lon: a_lon,
+                        time_iso: fl.arr_utc.with_timezone(&fl.arr_tz).to_rfc3339(),
+                        station_id: None,
+                        platform: format_gate_platform(
+                            fl.input.arrival_terminal.as_deref(),
+                            fl.input.arrival_gate.as_deref(),
+                        ),
+                        is_transfer: Some(true),
+                    },
+                    intermediate_stops: Vec::new(),
+                    duration_sec: flight_dur_s,
+                    distance_m: (fl.air_km * 1000.0).round() as u32,
+                    geometry: arc_geom,
+                    color: "#0284c7".to_string(),
+                    is_dashed: None,
+                    notes: fl.input.booking_ref.as_deref().filter(|s| !s.is_empty()).map(|r| format!("Booking ref: {r}")),
+                    flight_meta: Some(FlightLegMeta {
+                        departure_iata: fl.dep_ap.iata.clone(),
+                        arrival_iata: fl.arr_ap.iata.clone(),
+                        departure_airport_name: fl.dep_ap.name.clone(),
+                        arrival_airport_name: fl.arr_ap.name.clone(),
+                        flight_number: if clean_fn.is_empty() { None } else { Some(clean_fn) },
+                        carrier_name: Some(airline_name),
+                        codeshares: Vec::new(),
+                        departure_terminal: fl.input.departure_terminal.clone(),
+                        departure_gate: fl.input.departure_gate.clone(),
+                        departure_gate_coord: dep_gate_coord.as_ref().map(|g| [g.lat, g.lon]),
+                        arrival_terminal: fl.input.arrival_terminal.clone(),
+                        arrival_gate: fl.input.arrival_gate.clone(),
+                        arrival_gate_coord: arr_gate_coord.as_ref().map(|g| [g.lat, g.lon]),
+                        baggage_carousel: None,
+                        status: "booked".to_string(),
+                        schedule_kind: "user_flight".to_string(),
+                        gate_confidence: if dep_gate_coord.is_some() {
+                            "osm_gate".to_string()
+                        } else if fl.input.departure_gate.is_some() {
+                            "user_pinned".to_string()
+                        } else {
+                            "terminal_centroid".to_string()
+                        },
+                        data_source: "Booked Flight + FAA NAS / NOAA METAR".to_string(),
+                        is_international: fl.is_international,
+                        us_preclearance: fl.us_preclearance,
+                        departure_buffer_min: fl_dep_buf,
+                        arrival_buffer_min: fl_arr_buf,
+                        co2_kg_estimate: Some(co2_kg),
+                        departure_fids_url: fl.dep_ap.fids_url.clone(),
+                        arrival_fids_url: fl.arr_ap.fids_url.clone(),
+                        alerts,
+                        departure_weather: dep_weather,
+                        arrival_weather: arr_weather,
+                        live_updated_at_iso: live.updated_at_iso.clone(),
+                    }),
+                });
+
+                if idx + 1 < resolved.len() {
+                    let next_fl = &resolved[idx + 1];
+                    let lv = &layovers[idx];
+                    if fl.arr_ap.iata == next_fl.dep_ap.iata {
+                        let layover_s = (next_fl.dep_utc - fl.arr_utc).num_seconds().max(300) as u32;
+                        let ng = next_fl
+                            .input
+                            .departure_gate
+                            .as_deref()
+                            .and_then(|g| self.lookup_gate(&next_fl.dep_ap.iata, g));
+                        let n_lat = ng.as_ref().map(|g| g.lat).unwrap_or(next_fl.dep_ap.lat);
+                        let n_lon = ng.as_ref().map(|g| g.lon).unwrap_or(next_fl.dep_ap.lon);
+                        legs.push(TripLeg {
+                            id: String::new(),
+                            mode: "airport_process".to_string(),
+                            mode_label: "Flight Layover".to_string(),
+                            line_short_name: Some(fl.arr_ap.iata.clone()),
+                            headsign: Some(format!("Connection at {}", fl.arr_ap.iata)),
+                            operator: Some(fl.arr_ap.name.clone()),
+                            from: RouteStopPoint {
+                                name: format!("{} ({})", fl.arr_ap.name, fl.arr_ap.iata),
+                                lat: a_lat,
+                                lon: a_lon,
+                                time_iso: fl.arr_utc.with_timezone(&fl.arr_tz).to_rfc3339(),
+                                station_id: None,
+                                platform: format_gate_platform(
+                                    fl.input.arrival_terminal.as_deref(),
+                                    fl.input.arrival_gate.as_deref(),
+                                ),
+                                is_transfer: Some(true),
+                            },
+                            to: RouteStopPoint {
+                                name: format!("{} ({})", next_fl.dep_ap.name, next_fl.dep_ap.iata),
+                                lat: n_lat,
+                                lon: n_lon,
+                                time_iso: next_fl.dep_utc.with_timezone(&next_fl.dep_tz).to_rfc3339(),
+                                station_id: None,
+                                platform: format_gate_platform(
+                                    next_fl.input.departure_terminal.as_deref(),
+                                    next_fl.input.departure_gate.as_deref(),
+                                ),
+                                is_transfer: Some(true),
+                            },
+                            intermediate_stops: Vec::new(),
+                            duration_sec: layover_s,
+                            distance_m: haversine_m(a_lat, a_lon, n_lat, n_lon).round().clamp(150.0, 2000.0) as u32,
+                            geometry: vec![[a_lat, a_lon], [n_lat, n_lon]],
+                            color: "#0f766e".to_string(),
+                            is_dashed: Some(true),
+                            notes: Some(lv.message.clone()),
+                            flight_meta: None,
+                        });
+                    } else if let Some(ref xfer_it) = inter_airport_transfers[idx] {
+                        total_walk_sec += xfer_it.total_walk_sec;
+                        total_walk_m += xfer_it.total_walk_m;
+                        legs.extend(xfer_it.legs.iter().cloned());
+                        transfers.extend(xfer_it.transfers.iter().cloned());
+                        if let Some(t) = xfer_it.ticketing.clone() {
+                            ticketing_segments.push(t);
+                        }
+                    }
+                }
+            }
+
+            let last_gate = last
+                .input
+                .arrival_gate
+                .as_deref()
+                .and_then(|g| self.lookup_gate(&last.arr_ap.iata, g));
+            let last_gate_lat = last_gate.as_ref().map(|g| g.lat).unwrap_or(last.arr_ap.lat);
+            let last_gate_lon = last_gate.as_ref().map(|g| g.lon).unwrap_or(last.arr_ap.lon);
+
+            let arr_proc_end_utc = if let Some(ref e_it) = egress_it {
+                DateTime::parse_from_rfc3339(&e_it.departure_time_iso)
+                    .ok()
+                    .map(|d| d.with_timezone(&Utc))
+                    .unwrap_or(egress_dep_utc)
+            } else {
+                egress_dep_utc
+            };
+
+            legs.push(TripLeg {
+                id: String::new(),
+                mode: "airport_process".to_string(),
+                mode_label: "Airport Arrival".to_string(),
+                line_short_name: Some(last.arr_ap.iata.clone()),
+                headsign: Some(if last.is_international && !last.us_preclearance {
+                    "Customs & Arrivals".to_string()
+                } else {
+                    "Arrivals & Transit Access".to_string()
+                }),
+                operator: Some(last.arr_ap.name.clone()),
+                from: RouteStopPoint {
+                    name: format!("{} ({})", last.arr_ap.name, last.arr_ap.iata),
+                    lat: last_gate_lat,
+                    lon: last_gate_lon,
+                    time_iso: last.arr_utc.with_timezone(&last.arr_tz).to_rfc3339(),
+                    station_id: None,
+                    platform: format_gate_platform(
+                        last.input.arrival_terminal.as_deref(),
+                        last.input.arrival_gate.as_deref(),
+                    ),
+                    is_transfer: Some(true),
+                },
+                to: RouteStopPoint {
+                    name: arr_station_ep.label.clone(),
+                    lat: arr_station_ep.lat,
+                    lon: arr_station_ep.lon,
+                    time_iso: arr_proc_end_utc.with_timezone(&last.arr_tz).to_rfc3339(),
+                    station_id: arr_station_ep.station_id,
+                    platform: None,
+                    is_transfer: Some(egress_it.is_some()),
+                },
+                intermediate_stops: Vec::new(),
+                duration_sec: (arr_proc_end_utc - last.arr_utc)
+                    .num_seconds()
+                    .max((base_arr_buf * 60) as i64) as u32,
+                distance_m: haversine_m(last_gate_lat, last_gate_lon, arr_station_ep.lat, arr_station_ep.lon)
+                    .round()
+                    .clamp(120.0, 2500.0) as u32,
+                geometry: vec![
+                    [last_gate_lat, last_gate_lon],
+                    [arr_station_ep.lat, arr_station_ep.lon],
+                ],
+                color: "#0f766e".to_string(),
+                is_dashed: Some(true),
+                notes: Some(if last.is_international && !last.us_preclearance {
+                    "Deplane · Immigration & Customs · Walk to transit".to_string()
+                } else {
+                    "Deplane · Baggage claim · Walk to transit".to_string()
+                }),
+                flight_meta: None,
+            });
+
+            if let Some(ref e_it) = egress_it {
+                total_walk_sec += e_it.total_walk_sec;
+                total_walk_m += e_it.total_walk_m;
+                legs.extend(e_it.legs.iter().cloned());
+                transfers.extend(e_it.transfers.iter().cloned());
+                if let Some(t) = e_it.ticketing.clone() {
+                    ticketing_segments.push(t);
+                }
+            }
+
+            for (i, leg) in legs.iter_mut().enumerate() {
+                leg.id = format!("leg-{}", i + 1);
+            }
+            if let Some(l) = legs.last_mut() {
+                l.to.is_transfer = None;
+            }
+            let first_dep_iso = legs.first().map(|l| l.from.time_iso.clone()).unwrap_or_default();
+            let last_arr_iso = legs.last().map(|l| l.to.time_iso.clone()).unwrap_or_default();
+            let f_utc = parse_query_utc(&first_dep_iso, &first.dep_ap.timezone);
+            let l_utc = parse_query_utc(&last_arr_iso, &last.arr_ap.timezone);
+            let total_dur_s = (l_utc - f_utc).num_seconds().max(60) as u32;
+            let transit_legs = legs
+                .iter()
+                .filter(|l| l.mode != "walk" && l.mode != "airport_process")
+                .count();
+            let primary_ticketing = ticketing_segments.first().cloned();
+            let fare_est = primary_ticketing.as_ref().map(|t| t.regular_fare).unwrap_or(0.0);
+            let fare_cur = primary_ticketing
+                .as_ref()
+                .map(|t| t.currency.clone())
+                .or_else(|| {
+                    regions
+                        .region_for_coords(req.origin.lat, req.origin.lon)
+                        .map(|r| r.currency.clone())
+                });
+
+            let itin = Itinerary {
+                id: format!("booked-flight-proposal-{}", v_idx + 1),
+                tag: variant_tag.to_string(),
+                summary_title: chain_labels.join(" · "),
+                departure_time_iso: first_dep_iso,
+                arrival_time_iso: last_arr_iso,
+                total_duration_sec: total_dur_s,
+                total_walk_sec,
+                total_walk_m,
+                transfers_count: transit_legs.saturating_sub(1) as u32,
+                legs,
+                transfers,
+                fare_estimate: fare_est,
+                fare_currency: fare_cur,
+                ticketing: primary_ticketing,
+                ticketing_segments,
+            };
+
+            let dup = proposals.iter().any(|p| {
+                p.departure_time_iso == itin.departure_time_iso
+                    && p.arrival_time_iso == itin.arrival_time_iso
+            });
+            if !dup {
+                proposals.push(itin);
+            }
+        }
+
+        Ok((layovers, proposals))
+    }
+}
+
