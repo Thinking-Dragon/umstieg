@@ -1,0 +1,195 @@
+@if (auth.modalOpen()) {
+  <div class="auth-backdrop" (click)="onBackdropClick()">
+    <section
+      id="auth-modal-card"
+      class="auth-card"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-modal-title"
+      (click)="$event.stopPropagation()"
+    >
+      <header class="auth-header">
+        <div class="auth-brand">
+          <sbb-clock class="auth-clock" aria-hidden="true"></sbb-clock>
+          <div>
+            <h2 id="auth-modal-title" class="auth-title">
+              {{ tab() === 'register' ? 'Create Umstieg account' : 'Sign in to Umstieg' }}
+            </h2>
+            <p class="auth-subtitle">
+              {{ auth.modalContext() || 'Save trips, sync multi-leg flights, and get travel-day departure alerts.' }}
+            </p>
+          </div>
+        </div>
+        @if (canDismiss()) {
+          <button
+            id="auth-modal-close"
+            type="button"
+            class="auth-close-btn"
+            aria-label="Close sign-in dialog"
+            (click)="auth.closeModal()"
+          >
+            <sbb-icon name="cross-small"></sbb-icon>
+          </button>
+        }
+      </header>
+
+      @if (!auth.authConfig().databaseReady) {
+        <div class="auth-alert auth-alert--warn" role="status">
+          Accounts database is not connected on this server. Routing remains available in guest mode.
+        </div>
+      }
+
+      @if (auth.error(); as err) {
+        <div class="auth-alert auth-alert--error" role="alert">
+          {{ err }}
+        </div>
+      }
+
+      @if (googleProvider(); as google) {
+        <button
+          id="auth-google-btn"
+          type="button"
+          class="google-btn"
+          [disabled]="auth.busy() || !auth.authConfig().databaseReady"
+          (click)="onGoogleSignIn()"
+        >
+          <svg class="google-mark" viewBox="0 0 24 24" aria-hidden="true">
+            <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.45c-.28 1.48-1.12 2.74-2.38 3.58v2.98h3.85c2.25-2.08 3.57-5.14 3.57-8.59z"/>
+            <path fill="#34A853" d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.85-2.98c-1.07.72-2.44 1.15-4.08 1.15-3.14 0-5.8-2.12-6.75-4.97H1.27v3.08C3.24 21.3 7.31 24 12 24z"/>
+            <path fill="#FBBC05" d="M5.25 14.29A7.18 7.18 0 0 1 4.87 12c0-.8.14-1.57.38-2.29V6.63H1.27A11.98 11.98 0 0 0 0 12c0 1.94.46 3.77 1.27 5.37l3.98-3.08z"/>
+            <path fill="#EA4335" d="M12 4.74c1.76 0 3.34.61 4.59 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0 7.31 0 3.24 2.7 1.27 6.63l3.98 3.08c.95-2.85 3.61-4.97 6.75-4.97z"/>
+          </svg>
+          <span>{{ google.label }}</span>
+        </button>
+
+        @if (auth.authConfig().localEnabled) {
+          <div class="auth-divider">
+            <span>or with email</span>
+          </div>
+        }
+      }
+
+      @if (auth.authConfig().localEnabled) {
+        @if (auth.authConfig().localAllowSignup) {
+          <div class="auth-tabs" role="tablist">
+            <button
+              id="auth-tab-login"
+              type="button"
+              role="tab"
+              class="auth-tab"
+              [class.auth-tab--active]="tab() === 'login'"
+              [attr.aria-selected]="tab() === 'login'"
+              (click)="setTab('login')"
+            >
+              Sign in
+            </button>
+            <button
+              id="auth-tab-register"
+              type="button"
+              role="tab"
+              class="auth-tab"
+              [class.auth-tab--active]="tab() === 'register'"
+              [attr.aria-selected]="tab() === 'register'"
+              (click)="setTab('register')"
+            >
+              Create account
+            </button>
+          </div>
+        }
+
+        <form class="auth-form" (submit)="onSubmit($event)">
+          @if (tab() === 'register') {
+            <label class="auth-field">
+              <span>Name</span>
+              <input
+                id="auth-name-input"
+                type="text"
+                autocomplete="name"
+                placeholder="Alex Tremblay"
+                [value]="displayName()"
+                (input)="onDisplayNameInput($event)"
+              />
+            </label>
+          }
+
+          <label class="auth-field">
+            <span>Email</span>
+            <input
+              id="auth-email-input"
+              type="email"
+              required
+              autocomplete="email"
+              placeholder="alex@example.com"
+              [value]="email()"
+              (input)="onEmailInput($event)"
+            />
+          </label>
+
+          <label class="auth-field">
+            <span>Password</span>
+            <input
+              id="auth-password-input"
+              type="password"
+              required
+              minlength="8"
+              [attr.autocomplete]="tab() === 'register' ? 'new-password' : 'current-password'"
+              placeholder="At least 8 characters"
+              [value]="password()"
+              (input)="onPasswordInput($event)"
+            />
+          </label>
+
+          <button
+            id="auth-submit-btn"
+            type="submit"
+            class="auth-submit-btn"
+            [disabled]="auth.busy() || !auth.authConfig().databaseReady"
+          >
+            @if (auth.busy()) {
+              <span>Please wait…</span>
+            } @else if (tab() === 'register') {
+              <span>Create account</span>
+            } @else {
+              <span>Sign in</span>
+            }
+          </button>
+        </form>
+      }
+
+      @if (platform.isNativeApp()) {
+        <div class="server-box">
+          <button type="button" class="server-toggle" (click)="toggleServerSettings()">
+            <span>Server: {{ platform.serverUrl() || 'Default' }}</span>
+            <span>{{ serverSettingsOpen() ? 'Hide' : 'Change' }}</span>
+          </button>
+          @if (serverSettingsOpen()) {
+            <div class="server-editor">
+              <input
+                type="url"
+                placeholder="https://maps.thinking-cloud.net"
+                [value]="serverUrlDraft()"
+                (input)="onServerUrlInput($event)"
+              />
+              <button type="button" class="server-save-btn" (click)="saveServerUrl()">
+                Apply
+              </button>
+            </div>
+          }
+        </div>
+      }
+
+      @if (canDismiss()) {
+        <footer class="auth-footer">
+          <button
+            id="auth-guest-btn"
+            type="button"
+            class="guest-link"
+            (click)="auth.closeModal()"
+          >
+            Continue as guest
+          </button>
+        </footer>
+      }
+    </section>
+  </div>
+}

@@ -1,0 +1,142 @@
+<div class="ac-root">
+  @if (!auth.isAuthenticated()) {
+    <section class="ac-card">
+      <h2 class="ac-title">Account &amp; Sync</h2>
+      <p class="ac-copy">
+        Sign in with a local Umstieg account or Google (when enabled by your deployment) to sync saved trips, multi-leg flights, and travel-day departure alerts across Web and Android.
+      </p>
+      <div class="ac-meta-list">
+        <div class="ac-meta-row">
+          <span>Auth mode</span>
+          <strong>{{ auth.authConfig().mode }}</strong>
+        </div>
+        <div class="ac-meta-row">
+          <span>Runtime</span>
+          <strong>{{ platform.isNativeApp() ? 'Android App' : 'Web App' }}</strong>
+        </div>
+        <div class="ac-meta-row">
+          <span>Google OIDC</span>
+          <strong>{{ googleProviderEnabled() ? 'Enabled' : 'Disabled' }}</strong>
+        </div>
+      </div>
+      <button
+        id="ac-open-signin-btn"
+        type="button"
+        class="ac-primary-btn"
+        (click)="auth.openModal('Sign in to sync your trips and alerts.')"
+      >
+        Sign in / Create account
+      </button>
+    </section>
+  } @else if (auth.user(); as user) {
+    <section class="ac-card">
+      <div class="ac-profile">
+        <div class="ac-avatar">{{ initials() }}</div>
+        <div class="ac-profile-info">
+          @if (editingName()) {
+            <div class="ac-name-edit">
+              <input
+                type="text"
+                [value]="nameDraft()"
+                (input)="onNameInput($event)"
+              />
+              <button type="button" class="ac-sm-btn" (click)="saveName()">Save</button>
+            </div>
+          } @else {
+            <div class="ac-name-row">
+              <strong>{{ user.displayName }}</strong>
+              <button type="button" class="ac-link-btn" (click)="startEditName()">Edit</button>
+            </div>
+          }
+          <span class="ac-email">{{ user.email }}</span>
+        </div>
+      </div>
+
+      <div class="ac-badges">
+        @if (user.hasPassword) {
+          <span class="ac-badge">Local password</span>
+        }
+        @if (googleLinked()) {
+          <span class="ac-badge ac-badge--google">Google linked</span>
+        } @else if (googleProviderEnabled()) {
+          <button type="button" class="ac-link-pill" (click)="linkGoogle()">
+            + Link Google account
+          </button>
+        }
+      </div>
+    </section>
+
+    <section class="ac-card">
+      <div class="ac-sec-head">
+        <h3>Departure notifications</h3>
+        <button
+          id="ac-enable-push-btn"
+          type="button"
+          class="ac-sm-btn"
+          (click)="enablePush()"
+        >
+          {{ savedTrips.pushEnabled() ? 'Re-register device' : 'Enable on this device' }}
+        </button>
+      </div>
+      <p class="ac-copy">
+        Receive alerts before saved trips depart and live status updates if delays affect your airport or transit leg.
+      </p>
+
+      @if (savedTrips.endpoints().length > 0) {
+        <div class="ac-device-list">
+          @for (ep of savedTrips.endpoints(); track ep.id) {
+            <div class="ac-device-row">
+              <div>
+                <strong>{{ ep.deviceLabel }}</strong>
+                <span>{{ ep.channel }}</span>
+              </div>
+              <button
+                type="button"
+                class="ac-link-btn"
+                (click)="savedTrips.removeEndpoint(ep.id)"
+              >
+                Remove
+              </button>
+            </div>
+          }
+        </div>
+      }
+    </section>
+
+    <section class="ac-card">
+      <h3>App mode &amp; server</h3>
+      <div class="ac-meta-list">
+        <div class="ac-meta-row">
+          <span>Client mode</span>
+          <strong>{{ platform.isNativeApp() ? 'Android App (Capacitor)' : 'Web Browser' }}</strong>
+        </div>
+        <div class="ac-meta-row">
+          <span>Offline trip vault</span>
+          <strong class="tabular-nums">
+            {{ savedTrips.trips().length === 1 ? '1 trip cached' : savedTrips.trips().length + ' trips cached' }}
+          </strong>
+        </div>
+      </div>
+      @if (platform.isNativeApp()) {
+        <div class="ac-server-row">
+          <input
+            type="url"
+            placeholder="https://maps.thinking-cloud.net"
+            [value]="serverDraft()"
+            (input)="onServerInput($event)"
+          />
+          <button type="button" class="ac-sm-btn" (click)="saveServerUrl()">Save</button>
+        </div>
+      }
+    </section>
+
+    @if (statusMessage(); as msg) {
+      <div class="ac-status">{{ msg }}</div>
+    }
+
+    <button id="ac-signout-btn" type="button" class="ac-signout-btn" (click)="signOut()">
+      <sbb-icon name="exit-small" class="ac-btn-icon"></sbb-icon>
+      <span>Sign out</span>
+    </button>
+  }
+</div>

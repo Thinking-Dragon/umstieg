@@ -1,0 +1,252 @@
+.ac-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px 20px;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+.ac-card {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  border-radius: 14px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ac-title,
+.ac-card h3 {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.ac-copy {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--ink-secondary);
+}
+
+.ac-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.ac-avatar {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: #eb0000;
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 0.95rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ac-profile-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ac-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.92rem;
+}
+
+.ac-name-edit {
+  display: flex;
+  gap: 6px;
+}
+
+.ac-name-edit input,
+.ac-server-row input {
+  flex: 1;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-size: 0.8rem;
+}
+
+.ac-email {
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ac-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ac-badge {
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+}
+
+.ac-badge--google {
+  background: rgba(66, 133, 244, 0.14);
+  color: #1d4ed8;
+}
+
+.ac-link-pill {
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px dashed var(--border-strong);
+  background: transparent;
+  color: var(--ink-primary);
+  cursor: pointer;
+}
+
+.ac-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ac-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ac-meta-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.78rem;
+  color: var(--ink-secondary);
+}
+
+.ac-meta-row strong {
+  color: var(--ink-primary);
+}
+
+.ac-device-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ac-device-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-subtle);
+  font-size: 0.75rem;
+}
+
+.ac-device-row div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ac-device-row strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ac-device-row span {
+  color: var(--ink-secondary);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+}
+
+.ac-server-row {
+  display: flex;
+  gap: 6px;
+}
+
+.ac-primary-btn {
+  height: 40px;
+  border: none;
+  border-radius: 10px;
+  background: #eb0000;
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ac-sm-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--ink-primary);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ac-link-btn {
+  border: none;
+  background: transparent;
+  color: #eb0000;
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ac-status {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(15, 118, 110, 0.12);
+  color: #0f766e;
+  font-size: 0.76rem;
+  font-weight: 600;
+}
+
+.ac-signout-btn {
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: #b91c1c;
+  font-size: 0.84rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.ac-btn-icon {
+  --sbb-icon-svg-width: 15px;
+  --sbb-icon-svg-height: 15px;
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
