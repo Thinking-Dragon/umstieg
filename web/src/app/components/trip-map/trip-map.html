@@ -1,5 +1,5 @@
 <div class="map-root">
-  <div #mapContainer id="umstieg-map" class="map-canvas" aria-label="Interactive Switzerland transit map"></div>
+  <div #mapContainer id="umstieg-map" class="map-canvas" aria-label="Interactive transit map"></div>
 
   <div class="map-controls" aria-label="Map controls">
     <sbb-mini-button-group orientation="vertical" class="map-btn-group">
@@ -8,7 +8,7 @@
         iconName="gps-small"
         title="Center on current location"
         aria-label="Center on current location"
-        [class.map-gps-active]="geoState().status === 'granted'"
+        [class.map-gps-active]="geoState().status === 'granted' || (goSnapshot()?.active ?? false)"
         (click)="centerOnUser()"
       ></sbb-mini-button>
 
