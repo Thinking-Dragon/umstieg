@@ -12,8 +12,9 @@ use crate::model::{
     SharedBikeStation, Station, StationPatternRef, StopTimePair, TransitNetwork, TripMeta,
     fold_text, mode_default_color, parse_mode,
 };
+use crate::regions::RegionRegistry;
 
-const SNAPSHOT_MAGIC: &[u8; 8] = b"UMSTIEG4";
+const SNAPSHOT_MAGIC: &[u8; 8] = b"UMSTIEG5";
 
 fn split_csv_line<'a>(line: &'a str, fields: &mut Vec<String>) {
     fields.clear();
@@ -228,17 +229,27 @@ pub fn load_from_clean_csv(clean_dir: &Path) -> Result<TransitNetwork, String> {
 
     sort_pattern_trips_parallel(&patterns, &mut pattern_trips, &mut pattern_times, &mut pattern_platforms);
 
+    let regions = RegionRegistry::load_from_dirs(clean_dir, clean_dir);
     let mut station_trip_counts = vec![0u32; stations.len()];
     let mut sp_lists: Vec<Vec<StationPatternRef>> = vec![Vec::new(); stations.len()];
     for (pid, p) in patterns.iter().enumerate() {
         if p.trips_len == 0 || p.stops_len < 2 {
             continue;
         }
+        let agency_tz = routes
+            .get(p.route_id as usize)
+            .and_then(|r| agencies.get(r.agency_id as usize))
+            .map(|a| a.timezone.as_str())
+            .unwrap_or("");
         let s = p.stops_start as usize;
         let stops = &pattern_stations[s..s + p.stops_len as usize];
         let weight = p.trips_len.max(1);
         for (pos, &st_id) in stops.iter().enumerate() {
             if (st_id as usize) < stations.len() {
+                let st = &mut stations[st_id as usize];
+                if st.timezone.is_empty() && !agency_tz.is_empty() {
+                    st.timezone = agency_tz.to_string();
+                }
                 station_trip_counts[st_id as usize] =
                     station_trip_counts[st_id as usize].saturating_add(weight);
                 sp_lists[st_id as usize].push(StationPatternRef {
@@ -250,6 +261,18 @@ pub fn load_from_clean_csv(clean_dir: &Path) -> Result<TransitNetwork, String> {
     }
 
     for (st_id, st) in stations.iter_mut().enumerate() {
+        if st.region_id.is_empty() {
+            if let Some(rid) = regions.region_id_for_coords(st.lat as f64, st.lon as f64) {
+                st.region_id = rid.to_string();
+            }
+        }
+        if st.timezone.is_empty() {
+            if let Some(tz) = regions.timezone_for_coords(st.lat as f64, st.lon as f64) {
+                st.timezone = tz.to_string();
+            } else {
+                st.timezone = "UTC".to_string();
+            }
+        }
         let trips_w = station_trip_counts[st_id];
         let rail_bonus = if (st.modes_mask & 0x3f) != 0 {
             4
@@ -284,7 +307,7 @@ pub fn load_from_clean_csv(clean_dir: &Path) -> Result<TransitNetwork, String> {
         |i| (shared_bikes[i].lat, shared_bikes[i].lon),
         0.015,
     );
-    let places = load_places(clean_dir)?;
+    let places = load_places(clean_dir, &regions)?;
 
     let mut rank_order: Vec<u32> = (0..stations.len() as u32).collect();
     rank_order.sort_unstable_by(|&a, &b| {
@@ -335,15 +358,31 @@ fn load_stations(clean_dir: &Path) -> Result<Vec<Station>, String> {
     let reader = BufReader::with_capacity(1 << 20, file);
     let mut stations = Vec::with_capacity(40_000);
     let mut fields = Vec::with_capacity(12);
+    let mut region_col: Option<usize> = None;
+    let mut tz_col: Option<usize> = None;
+    let mut transfer_col: usize = 7;
+    let mut modes_col: usize = 8;
 
     for (idx, line_res) in reader.lines().enumerate() {
         let line = line_res.map_err(|e| format!("read stations: {e}"))?;
-        if idx == 0 || line.is_empty() {
+        if line.is_empty() {
             continue;
         }
         let trimmed = line.trim_end_matches('\r');
         split_csv_line(trimmed, &mut fields);
-        if fields.len() < 9 {
+        if idx == 0 {
+            for (ci, col) in fields.iter().enumerate() {
+                match col.trim() {
+                    "region_id" => region_col = Some(ci),
+                    "timezone" => tz_col = Some(ci),
+                    "default_min_transfer_s" => transfer_col = ci,
+                    "modes_mask" => modes_col = ci,
+                    _ => {}
+                }
+            }
+            continue;
+        }
+        if fields.len() <= modes_col.max(3) {
             continue;
         }
         let id: u32 = fields[0].parse().unwrap_or(stations.len() as u32);
@@ -351,9 +390,22 @@ fn load_stations(clean_dir: &Path) -> Result<Vec<Station>, String> {
         let name_folded = fold_text(&name);
         let lat: f32 = fields[2].parse().unwrap_or(0.0);
         let lon: f32 = fields[3].parse().unwrap_or(0.0);
-        let in_switzerland = fields[6] == "1";
-        let default_min_transfer_s: u16 = fields[7].parse().unwrap_or(180);
-        let modes_mask: u16 = fields[8].parse().unwrap_or(0);
+        let region_id = region_col
+            .and_then(|c| fields.get(c))
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        let timezone = tz_col
+            .and_then(|c| fields.get(c))
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        let default_min_transfer_s: u16 = fields
+            .get(transfer_col)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(180);
+        let modes_mask: u16 = fields
+            .get(modes_col)
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
 
         if stations.len() <= id as usize {
             stations.resize_with(id as usize + 1, || Station {
@@ -364,7 +416,8 @@ fn load_stations(clean_dir: &Path) -> Result<Vec<Station>, String> {
                 lon: 0.0,
                 default_min_transfer_s: 180,
                 modes_mask: 0,
-                in_switzerland: false,
+                region_id: String::new(),
+                timezone: String::new(),
                 rank: 0,
             });
         }
@@ -376,7 +429,8 @@ fn load_stations(clean_dir: &Path) -> Result<Vec<Station>, String> {
             lon,
             default_min_transfer_s,
             modes_mask,
-            in_switzerland,
+            region_id,
+            timezone,
             rank: 0,
         };
     }
@@ -439,15 +493,21 @@ fn load_agencies(clean_dir: &Path) -> Result<Vec<Agency>, String> {
             continue;
         }
         let id: u32 = fields[0].parse().unwrap_or(agencies.len() as u32);
+        let tz = fields
+            .get(4)
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
         if agencies.len() <= id as usize {
             agencies.resize_with(id as usize + 1, || Agency {
                 id: 0,
                 name: String::new(),
+                timezone: String::new(),
             });
         }
         agencies[id as usize] = Agency {
             id,
             name: fields[3].clone(),
+            timezone: tz,
         };
     }
     Ok(agencies)
@@ -870,14 +930,24 @@ fn load_shared_bikes(
     Ok(out)
 }
 
-fn load_places(clean_dir: &Path) -> Result<Vec<PlaceRecord>, String> {
+fn load_places(clean_dir: &Path, regions: &RegionRegistry) -> Result<Vec<PlaceRecord>, String> {
     let path = clean_dir.join("places.csv");
     if !path.exists() {
         return Ok(Vec::new());
     }
+    let region_hints: HashMap<String, String> = regions
+        .regions
+        .iter()
+        .map(|r| {
+            (
+                r.id.clone(),
+                format!("{} {} {}", r.name, r.country_code, r.id),
+            )
+        })
+        .collect();
     let file = File::open(path).map_err(|e| format!("open places: {e}"))?;
     let reader = BufReader::with_capacity(2 << 20, file);
-    let mut out = Vec::with_capacity(180_000);
+    let mut out = Vec::with_capacity(320_000);
     let mut fields = Vec::with_capacity(10);
 
     for (idx, line_res) in reader.lines().enumerate() {
@@ -910,11 +980,10 @@ fn load_places(clean_dir: &Path) -> Result<Vec<PlaceRecord>, String> {
         if name_folded.is_empty() {
             continue;
         }
-        let region_hint = if region == "CA-QC" {
-            "montreal quebec canada"
-        } else {
-            "switzerland schweiz suisse"
-        };
+        let region_hint = region_hints
+            .get(&region)
+            .map(|s| s.as_str())
+            .unwrap_or(region.as_str());
         let locality_folded = fold_text(&format!("{locality} {region_hint}"));
         out.push(PlaceRecord {
             id,

@@ -13,7 +13,7 @@ use umstieg_backend::model::{RouteEndpoint, RouteQueryRequest, TransitNetwork};
 use umstieg_backend::transfer_patterns::TransferPatternIndex;
 
 fn find_station_endpoint(net: &TransitNetwork, query: &str) -> RouteEndpoint {
-    let hits = net.search_stations(query, 1);
+    let hits = net.search_stations(query, None, None, 1);
     let h = &hits[0];
     RouteEndpoint {
         label: h.name.clone(),
@@ -111,6 +111,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             origin: o,
             destination: d,
             departure_time_iso: format!("2026-12-22T{hour:02}:{min:02}:00+01:00"),
+            flight_options: None,
         });
     }
 
@@ -206,7 +207,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let cache = Arc::new(RouteCache::new(65536, Duration::from_secs(600)));
     for req in &requests {
-        let key = RouteCacheKey::from_request(req, 1);
+        let tz = req
+            .origin
+            .station_id
+            .and_then(|sid| net.stations.get(sid as usize))
+            .map(|s| s.timezone.as_str())
+            .unwrap_or("UTC");
+        let key = RouteCacheKey::from_request(req, 1, tz);
         let its = Arc::new(tp.route(&net, req, &empty_rt));
         cache.put_l1(key, its);
     }
@@ -216,8 +223,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let t_l1 = Instant::now();
     for i in 0..l1_iters {
         let req = &requests[i % requests.len()];
+        let tz = req
+            .origin
+            .station_id
+            .and_then(|sid| net.stations.get(sid as usize))
+            .map(|s| s.timezone.as_str())
+            .unwrap_or("UTC");
         let t0 = Instant::now();
-        let key = RouteCacheKey::from_request(req, 1);
+        let key = RouteCacheKey::from_request(req, 1, tz);
         let hit = cache.get_l1(&key);
         std::hint::black_box(hit);
         l1_ns.push(t0.elapsed().as_nanos() as u64);
@@ -291,6 +304,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         origin: requests[0].origin.clone(),
         destination: requests[0].destination.clone(),
         departure_time_iso: "2026-12-22T08:15:00+01:00".to_string(),
+        flight_options: None,
     })?;
     let raw_req = format!(
         "POST /api/v1/routes HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",

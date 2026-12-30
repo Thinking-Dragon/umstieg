@@ -432,8 +432,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             if p.category == "neighborhood" && a.3 == 0 {
                                 continue;
                             }
-                            let dlat = (p.lat - a.0) * 111.0;
-                            let dlon = (p.lon - a.1) * 78.0;
+                            let dlat = (p.lat - a.0) * 111.132;
+                            let dlon = (p.lon - a.1) * 111.32 * p.lat.to_radians().cos();
                             let dist_km = dlat.hypot(dlon);
                             let weighted = dist_km + (a.3 as f64) * 0.45;
                             let max_km = if p.category == "neighborhood" { 16.0 } else { 8.0 };
