@@ -8,23 +8,28 @@ import {
   inject,
   input,
   output,
+  signal,
   untracked,
   viewChild,
 } from '@angular/core';
 import * as maplibregl from 'maplibre-gl';
+import { Protocol } from 'pmtiles';
 import type { Feature, FeatureCollection, GeoJsonProperties, LineString, Point, Polygon } from 'geojson';
 import {
   SbbMiniButton,
   SbbMiniButtonGroup,
 } from '@sbb-esta/lyne-angular/button';
-import { GeolocationState, SelectedPlace } from '../../models/location.model';
+import { GeolocationState, RegionConfig, SelectedPlace } from '../../models/location.model';
 import { GoSnapshot } from '../../models/go-navigation.model';
 import { Itinerary, TripLeg } from '../../models/routing.model';
 import { LocationIndexService } from '../../services/location-index.service';
 import { ThemeService } from '../../services/theme.service';
-import { buildUmstiegMapStyle } from './map-styles';
+import { buildUmstiegMapStyle, MapStyleMode } from './map-styles';
 
 maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs?v=2');
+
+const pmtilesProtocol = new Protocol();
+maplibregl.addProtocol('pmtiles', pmtilesProtocol.tile);
 
 const SRC_ALT = 'umstieg-alt-routes';
 const SRC_ROUTE = 'umstieg-selected-routes';
@@ -33,7 +38,36 @@ const SRC_TRANSFERS = 'umstieg-transfers';
 const SRC_GO_CONNECTOR = 'umstieg-go-connector';
 const SRC_ACCURACY = 'umstieg-gps-accuracy';
 
+const OVERTURE_BUILDING_LAYER_IDS = [
+  'overture-building-shadow',
+  'overture-building-3d',
+  'overture-building-roof',
+  'overture-building-part-3d',
+  'overture-building-part-roof',
+];
+
+const MAP_MODE_STORAGE_KEY = 'umstieg_map_mode_v1';
+const MAP_TERRAIN_STORAGE_KEY = 'umstieg_map_terrain_v1';
+
 const EMPTY_FC: FeatureCollection = { type: 'FeatureCollection', features: [] };
+
+function loadSavedMapMode(): MapStyleMode {
+  try {
+    const raw = localStorage.getItem(MAP_MODE_STORAGE_KEY);
+    if (raw === 'simple' || raw === 'realistic' || raw === 'satellite') {
+      return raw;
+    }
+  } catch {}
+  return 'realistic';
+}
+
+function loadSavedTerrainEnabled(): boolean {
+  try {
+    return localStorage.getItem(MAP_TERRAIN_STORAGE_KEY) !== 'false';
+  } catch {
+    return true;
+  }
+}
 
 function fmtTime(iso: string): string {
   const match = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}):\d{2}[+-]\d{2}:\d{2}$/.exec(iso);
@@ -115,10 +149,20 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
   readonly locateClicked = output<void>();
   readonly followUserChanged = output<boolean>();
 
+  readonly mapMode = signal<MapStyleMode>(loadSavedMapMode());
+  readonly terrainEnabled = signal<boolean>(loadSavedTerrainEnabled());
+  readonly lod2Active = signal<boolean>(false);
+  readonly lod2Attribution = signal<string | null>(null);
+
   private map: maplibregl.Map | null = null;
   private styleReady = false;
-  private currentThemeDark: boolean | null = null;
+  private currentStyleKey = '';
   private activePopup: maplibregl.Popup | null = null;
+  private deckOverlay: { setProps: (props: Record<string, unknown>) => void } | null = null;
+  private deckTile3DLayerCtor: (new (props: Record<string, unknown>) => unknown) | null = null;
+  private deckTiles3DLoader: unknown = null;
+  private deckLoadingPromise: Promise<void> | null = null;
+  private activeLod2Key: string | null = null;
 
   private endpointMarkers: maplibregl.Marker[] = [];
   private routeMarkers: maplibregl.Marker[] = [];
@@ -150,12 +194,27 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
   constructor() {
     effect(() => {
       const dark = this.theme.isDark();
-      if (!this.map || this.currentThemeDark === dark) {
+      const mode = this.mapMode();
+      const terrain = this.terrainEnabled();
+      const regions = this.locationIndex.regions();
+      if (!this.map) {
         return;
       }
-      this.currentThemeDark = dark;
+      const nextKey = this.computeStyleKey(dark, mode, terrain, regions);
+      if (this.currentStyleKey === nextKey) {
+        return;
+      }
+      this.currentStyleKey = nextKey;
       this.styleReady = false;
-      this.map.setStyle(buildUmstiegMapStyle(dark));
+      this.map.setStyle(
+        buildUmstiegMapStyle({
+          isDark: dark,
+          mode,
+          regions,
+          terrainEnabled: terrain,
+          lod2Active: false,
+        }),
+      );
     });
 
     effect(() => {
@@ -227,20 +286,70 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     });
   }
 
+  setMapMode(mode: MapStyleMode): void {
+    if (this.mapMode() === mode) {
+      return;
+    }
+    this.mapMode.set(mode);
+    try {
+      localStorage.setItem(MAP_MODE_STORAGE_KEY, mode);
+    } catch {}
+    if (this.map && !this.goSnapshot()?.active) {
+      if (mode !== 'simple' && this.map.getPitch() < 20 && this.map.getZoom() >= 10) {
+        this.map.easeTo({ pitch: 48, duration: 500 });
+      } else if (mode === 'simple' && this.map.getPitch() > 0) {
+        this.map.easeTo({ pitch: 0, duration: 400 });
+      }
+    }
+  }
+
+  toggleTerrain(): void {
+    const next = !this.terrainEnabled();
+    this.terrainEnabled.set(next);
+    try {
+      localStorage.setItem(MAP_TERRAIN_STORAGE_KEY, next ? 'true' : 'false');
+    } catch {}
+  }
+
+  private computeStyleKey(
+    isDark: boolean,
+    mode: MapStyleMode,
+    terrainEnabled: boolean,
+    regions: RegionConfig[],
+  ): string {
+    const aerialIds =
+      mode === 'satellite'
+        ? regions
+            .filter((r) => Boolean(r.aerialImagery))
+            .map((r) => r.id)
+            .join(',')
+        : '';
+    return `${isDark ? 1 : 0}|${mode}|${terrainEnabled ? 1 : 0}|${aerialIds}`;
+  }
+
   ngAfterViewInit(): void {
     const el = this.mapContainer().nativeElement;
     const dark = this.theme.isDark();
-    this.currentThemeDark = dark;
+    const mode = this.mapMode();
+    const terrain = this.terrainEnabled();
+    const regions = this.locationIndex.regions();
+    this.currentStyleKey = this.computeStyleKey(dark, mode, terrain, regions);
     const initCenter = this.defaultCenter();
 
     this.map = new maplibregl.Map({
       container: el,
-      style: buildUmstiegMapStyle(dark),
+      style: buildUmstiegMapStyle({
+        isDark: dark,
+        mode,
+        regions,
+        terrainEnabled: terrain,
+        lod2Active: false,
+      }),
       center: [initCenter[1], initCenter[0]],
       zoom: this.defaultZoom(),
       pitch: 0,
       bearing: 0,
-      maxPitch: 60,
+      maxPitch: 68,
       fadeDuration: 0,
       attributionControl: { compact: true },
       canvasContextAttributes: {
@@ -250,6 +359,10 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     });
 
     this.map.on('error', (e) => {
+      const msg = String(e.error?.message ?? '');
+      if (msg.includes('AbortError') || msg.includes('Failed to fetch')) {
+        return;
+      }
       console.error('MapLibre error:', e.error ?? e);
     });
 
@@ -269,6 +382,15 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
         this.goSnapshot(),
       );
       this.renderGoOverlay(this.goSnapshot(), this.followUser());
+      void this.syncLod2Overlay();
+    });
+
+    this.map.on('moveend', () => {
+      void this.syncLod2Overlay();
+    });
+
+    this.map.on('zoomend', () => {
+      void this.syncLod2Overlay();
     });
 
     this.map.on('dragstart', (e) => {
@@ -292,8 +414,136 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     this.goBeaconMarker?.remove();
     this.goTargetMarker?.remove();
     this.activePopup?.remove();
+    if (this.map && this.deckOverlay) {
+      try {
+        this.map.removeControl(this.deckOverlay as unknown as maplibregl.IControl);
+      } catch {}
+    }
+    this.deckOverlay = null;
     this.map?.remove();
     this.map = null;
+  }
+
+  private findLod2Region(lat: number, lon: number, zoom: number): RegionConfig | null {
+    for (const region of this.locationIndex.regions()) {
+      const cfg = region.tiles3d;
+      if (!cfg || zoom < cfg.minZoom) {
+        continue;
+      }
+      const [minLat, maxLat, minLon, maxLon] = region.bbox;
+      if (lat >= minLat && lat <= maxLat && lon >= minLon && lon <= maxLon) {
+        return region;
+      }
+    }
+    return null;
+  }
+
+  private setOvertureBuildingVisibility(visible: boolean): void {
+    if (!this.map || !this.styleReady) {
+      return;
+    }
+    const vis = visible ? 'visible' : 'none';
+    for (const id of OVERTURE_BUILDING_LAYER_IDS) {
+      if (this.map.getLayer(id)) {
+        this.map.setLayoutProperty(id, 'visibility', vis);
+      }
+    }
+  }
+
+  private async ensureDeckOverlay(): Promise<void> {
+    if (this.deckOverlay && this.deckTile3DLayerCtor && this.deckTiles3DLoader) {
+      return;
+    }
+    if (!this.deckLoadingPromise) {
+      this.deckLoadingPromise = (async () => {
+        const [{ MapboxOverlay }, { Tile3DLayer }, { Tiles3DLoader }] = await Promise.all([
+          import('@deck.gl/mapbox'),
+          import('@deck.gl/geo-layers'),
+          import('@loaders.gl/3d-tiles'),
+        ]);
+        this.deckTile3DLayerCtor = Tile3DLayer as unknown as new (
+          props: Record<string, unknown>,
+        ) => unknown;
+        this.deckTiles3DLoader = Tiles3DLoader;
+        if (this.map && !this.deckOverlay) {
+          const overlay = new MapboxOverlay({ interleaved: false, layers: [] });
+          this.map.addControl(overlay as unknown as maplibregl.IControl);
+          this.deckOverlay = overlay as unknown as {
+            setProps: (props: Record<string, unknown>) => void;
+          };
+        }
+      })();
+    }
+    await this.deckLoadingPromise;
+  }
+
+  private async syncLod2Overlay(): Promise<void> {
+    if (!this.map || !this.styleReady) {
+      return;
+    }
+    const mode = this.mapMode();
+    if (mode === 'simple') {
+      if (this.activeLod2Key !== null) {
+        this.deckOverlay?.setProps({ layers: [] });
+        this.activeLod2Key = null;
+        this.lod2Active.set(false);
+        this.lod2Attribution.set(null);
+      }
+      return;
+    }
+
+    const center = this.map.getCenter();
+    const zoom = this.map.getZoom();
+    const region = this.findLod2Region(center.lat, center.lng, zoom);
+    if (!region?.tiles3d) {
+      if (this.activeLod2Key !== null) {
+        this.deckOverlay?.setProps({ layers: [] });
+        this.activeLod2Key = null;
+        this.lod2Active.set(false);
+        this.lod2Attribution.set(null);
+        this.setOvertureBuildingVisibility(true);
+      }
+      return;
+    }
+
+    const key = `${region.tiles3d.url}|${mode}`;
+    if (this.activeLod2Key === key) {
+      return;
+    }
+
+    try {
+      await this.ensureDeckOverlay();
+    } catch {
+      return;
+    }
+
+    if (!this.map || !this.deckOverlay || !this.deckTile3DLayerCtor) {
+      return;
+    }
+
+    this.activeLod2Key = key;
+    this.lod2Active.set(true);
+    this.lod2Attribution.set(region.tiles3d.attribution);
+
+    const layer = new this.deckTile3DLayerCtor({
+      id: `umstieg-lod2-${region.id}`,
+      data: region.tiles3d.url,
+      loader: this.deckTiles3DLoader,
+      loadOptions: {
+        '3d-tiles': {
+          isTileset: true,
+        },
+      },
+      opacity: mode === 'satellite' ? 0.78 : 0.96,
+      pickable: false,
+      onTileLoad: () => {
+        if (this.activeLod2Key === key) {
+          this.setOvertureBuildingVisibility(false);
+        }
+      },
+    });
+
+    this.deckOverlay.setProps({ layers: [layer] });
   }
 
   @HostListener('window:resize')

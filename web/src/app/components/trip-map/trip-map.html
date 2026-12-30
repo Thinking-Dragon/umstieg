@@ -1,6 +1,58 @@
 <div class="map-root">
   <div #mapContainer id="umstieg-map" class="map-canvas" aria-label="Interactive transit map"></div>
 
+  <div class="map-style-bar" role="group" aria-label="Map style">
+    <div class="map-style-pills">
+      <button
+        id="map-mode-realistic"
+        type="button"
+        class="map-style-pill"
+        [class.map-style-pill--active]="mapMode() === 'realistic'"
+        (click)="setMapMode('realistic')"
+      >
+        Realistic
+      </button>
+      <button
+        id="map-mode-satellite"
+        type="button"
+        class="map-style-pill"
+        [class.map-style-pill--active]="mapMode() === 'satellite'"
+        (click)="setMapMode('satellite')"
+      >
+        Satellite
+      </button>
+      <button
+        id="map-mode-simple"
+        type="button"
+        class="map-style-pill"
+        [class.map-style-pill--active]="mapMode() === 'simple'"
+        (click)="setMapMode('simple')"
+      >
+        Simple
+      </button>
+    </div>
+
+    @if (mapMode() !== 'simple') {
+      <button
+        id="map-terrain-toggle"
+        type="button"
+        class="map-terrain-pill"
+        [class.map-terrain-pill--active]="terrainEnabled()"
+        [attr.aria-pressed]="terrainEnabled()"
+        title="Toggle 3D elevation terrain"
+        (click)="toggleTerrain()"
+      >
+        3D Terrain
+      </button>
+    }
+
+    @if (lod2Active() && lod2Attribution()) {
+      <span class="map-lod2-badge" [title]="'LoD2 3D Buildings (' + lod2Attribution() + ')'">
+        LoD2 3D
+      </span>
+    }
+  </div>
+
   <div class="map-controls" aria-label="Map controls">
     <sbb-mini-button-group orientation="vertical" class="map-btn-group">
       <sbb-mini-button

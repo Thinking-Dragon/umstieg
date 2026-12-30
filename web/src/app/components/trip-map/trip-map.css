@@ -10,6 +10,105 @@
   z-index: 1;
 }
 
+.map-style-bar {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 410;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  pointer-events: auto;
+}
+
+.map-style-pills {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  gap: 2px;
+  background: var(--bg-panel);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  box-shadow: var(--shadow-panel);
+}
+
+.map-style-pill {
+  border: none;
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  white-space: nowrap;
+}
+
+.map-style-pill:hover {
+  color: var(--ink-primary);
+}
+
+.map-style-pill--active {
+  background: var(--accent-swiss, #eb0000);
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+.map-style-pill--active:hover {
+  color: #ffffff;
+}
+
+.map-terrain-pill {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-panel);
+  backdrop-filter: blur(12px);
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 999px;
+  box-shadow: var(--shadow-panel);
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  white-space: nowrap;
+}
+
+.map-terrain-pill:hover {
+  color: var(--ink-primary);
+  border-color: var(--border-strong);
+}
+
+.map-terrain-pill--active {
+  background: rgba(15, 118, 110, 0.92);
+  border-color: rgba(15, 118, 110, 0.95);
+  color: #ffffff;
+}
+
+.map-terrain-pill--active:hover {
+  color: #ffffff;
+}
+
+.map-lod2-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #f8fafc;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: var(--shadow-panel);
+  backdrop-filter: blur(8px);
+}
+
 .map-controls {
   position: absolute;
   right: 16px;
@@ -32,6 +131,23 @@
 }
 
 @media (max-width: 639px) and (min-height: 501px) {
+  .map-style-bar {
+    top: calc(12px + env(safe-area-inset-top, 0px));
+    left: 12px;
+    right: 64px;
+    justify-content: flex-start;
+  }
+
+  .map-style-pill {
+    font-size: 11px;
+    padding: 4px 8px;
+  }
+
+  .map-terrain-pill {
+    font-size: 11px;
+    padding: 5px 8px;
+  }
+
   .map-controls {
     top: calc(12px + env(safe-area-inset-top, 0px));
     right: 12px;
@@ -40,6 +156,11 @@
 }
 
 @media (max-height: 500px) {
+  .map-style-bar {
+    top: 10px;
+    right: 10px;
+  }
+
   .map-controls {
     right: 10px;
     bottom: 24px;
