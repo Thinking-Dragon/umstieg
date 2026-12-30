@@ -1,3 +1,5 @@
+import { PublicAuthConfig } from './account.model';
+
 export type StationModeLabel =
   | 'Rail'
   | 'Metro'
@@ -29,6 +31,7 @@ export interface PublicAppConfig {
   regions: RegionConfig[];
   defaultCenter: [number, number];
   defaultZoom: number;
+  auth?: PublicAuthConfig;
 }
 
 export interface StationLocation {

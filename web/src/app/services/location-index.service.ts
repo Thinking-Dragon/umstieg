@@ -10,6 +10,8 @@ import {
   StationLocation,
   StationModeLabel,
 } from '../models/location.model';
+import { AuthService } from './auth.service';
+import { PlatformService } from './platform.service';
 
 interface StationSearchHitDto {
   id: number;
@@ -98,6 +100,8 @@ function mapHitToSuggestion(hit: StationSearchHitDto): LocationSuggestion {
 @Injectable({ providedIn: 'root' })
 export class LocationIndexService {
   private readonly http = inject(HttpClient);
+  private readonly platform = inject(PlatformService);
+  private readonly auth = inject(AuthService);
 
   readonly appConfig = signal<PublicAppConfig>({
     regions: [],
@@ -130,9 +134,15 @@ export class LocationIndexService {
     this.loadConfig();
   }
 
+  reloadConfig(): void {
+    this.loadConfig();
+  }
+
   private loadConfig(): void {
     this.http
-      .get<PublicAppConfig>('/api/v1/config')
+      .get<PublicAppConfig>(this.platform.apiUrl('/api/v1/config'), {
+        withCredentials: !this.platform.isNativeApp(),
+      })
       .pipe(
         catchError(() =>
           of<PublicAppConfig>({
@@ -144,6 +154,7 @@ export class LocationIndexService {
       )
       .subscribe((cfg) => {
         this.appConfig.set(cfg);
+        this.auth.setAuthConfig(cfg.auth);
         this.loaded.set(true);
       });
   }
@@ -175,7 +186,11 @@ export class LocationIndexService {
         .set('lon', userCoords.lon.toFixed(5));
     }
     return this.http
-      .get<StationSearchHitDto[]>('/api/v1/stations/search', { params })
+      .get<StationSearchHitDto[]>(this.platform.apiUrl('/api/v1/stations/search'), {
+        params,
+        headers: this.auth.authHeaders(),
+        withCredentials: !this.platform.isNativeApp(),
+      })
       .pipe(
         map((hits) => hits.map(mapHitToSuggestion)),
         catchError(() => of([])),
@@ -207,7 +222,11 @@ export class LocationIndexService {
         .set('lon', userCoords.lon.toFixed(5));
     }
     return this.http
-      .get<PlaceLocation[]>('/api/v1/places/search', { params })
+      .get<PlaceLocation[]>(this.platform.apiUrl('/api/v1/places/search'), {
+        params,
+        headers: this.auth.authHeaders(),
+        withCredentials: !this.platform.isNativeApp(),
+      })
       .pipe(catchError(() => of([])));
   }
 }
