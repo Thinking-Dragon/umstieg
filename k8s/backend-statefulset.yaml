@@ -50,6 +50,12 @@ spec:
           envFrom:
             - configMapRef:
                 name: umstieg-config
+            - secretRef:
+                name: umstieg-postgres-secret
+                optional: true
+            - secretRef:
+                name: umstieg-oidc-secret
+                optional: true
           env:
             - name: POD_NAME
               valueFrom:

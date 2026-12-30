@@ -5,6 +5,7 @@ resources:
   - namespace.yaml
   - configmap.yaml
   - storage.yaml
+  - postgres-statefulset.yaml
   - backend-service.yaml
   - backend-statefulset.yaml
   - frontend-deployment.yaml

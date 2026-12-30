@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: Secret
+metadata:
+  name: umstieg-postgres-secret
+  namespace: umstieg
+  labels:
+    app.kubernetes.io/name: umstieg-postgres
+    app.kubernetes.io/part-of: umstieg
+type: Opaque
+stringData:
+  POSTGRES_USER: "umstieg"
+  POSTGRES_PASSWORD: "umstieg-change-me"
+  POSTGRES_DB: "umstieg"
+  UMSTIEG_DATABASE_URL: "postgres://umstieg:umstieg-change-me@umstieg-postgres.umstieg.svc.cluster.local:5432/umstieg"
+  UMSTIEG_JWT_SIGNING_KEY: "umstieg-replace-with-32-byte-random-signing-key"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: umstieg-postgres
+  namespace: umstieg
+  labels:
+    app.kubernetes.io/name: umstieg-postgres
+    app.kubernetes.io/part-of: umstieg
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: umstieg-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+      protocol: TCP
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: umstieg-postgres
+  namespace: umstieg
+  labels:
+    app.kubernetes.io/name: umstieg-postgres
+    app.kubernetes.io/part-of: umstieg
+spec:
+  serviceName: umstieg-postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: umstieg-postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: umstieg-postgres
+        app.kubernetes.io/part-of: umstieg
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - name: postgres
+              containerPort: 5432
+              protocol: TCP
+          envFrom:
+            - secretRef:
+                name: umstieg-postgres-secret
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: postgres-data
+              mountPath: /var/lib/postgresql/data
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "umstieg", "-d", "umstieg"]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "umstieg", "-d", "umstieg"]
+            initialDelaySeconds: 15
+            periodSeconds: 10
+  volumeClaimTemplates:
+    - metadata:
+        name: postgres-data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 5Gi
