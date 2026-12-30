@@ -31,8 +31,8 @@ server {
     location ~* \.mjs$ {
         types { }
         default_type text/javascript;
-        expires 30d;
-        add_header Cache-Control "public, immutable";
+        expires 1h;
+        add_header Cache-Control "public, max-age=3600, must-revalidate";
         try_files $uri =404;
     }
 

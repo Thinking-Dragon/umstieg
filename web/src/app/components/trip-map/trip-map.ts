@@ -24,7 +24,7 @@ import { LocationIndexService } from '../../services/location-index.service';
 import { ThemeService } from '../../services/theme.service';
 import { buildUmstiegMapStyle } from './map-styles';
 
-maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs');
+maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs?v=2');
 
 const SRC_ALT = 'umstieg-alt-routes';
 const SRC_ROUTE = 'umstieg-selected-routes';
