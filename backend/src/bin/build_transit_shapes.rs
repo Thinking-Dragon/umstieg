@@ -922,8 +922,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     SHAPE_MODE_BUS => {
                         let g = g_road.as_ref()?;
-                        let pts = g.route_hop(pa, pb, 250.0, 4, 25_000, 2.8, 1800.0)?;
-                        (pts, 8.0)
+                        let direct_m = haversine_m(pa.0 as f64, pa.1 as f64, pb.0 as f64, pb.1 as f64);
+                        let bus_exp = if direct_m > 8000.0 {
+                            200_000
+                        } else if direct_m > 3000.0 {
+                            90_000
+                        } else {
+                            35_000
+                        };
+                        let pts = g.route_hop(pa, pb, 300.0, 6, bus_exp, 2.8, 2500.0)?;
+                        (pts, if direct_m > 5000.0 { 12.0 } else { 8.0 })
                     }
                     SHAPE_MODE_FERRY => {
                         let g = g_ferry.as_ref()?;
