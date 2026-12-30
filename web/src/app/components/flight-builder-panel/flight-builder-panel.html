@@ -1,0 +1,300 @@
+<div class="fb-root">
+  <div class="fb-hero">
+    <div>
+      <h2 class="fb-title">Plan around my flights</h2>
+      <p class="fb-sub">
+        Enter 1 to 6 booked flight legs and Umstieg wraps them with airport transit from door to hotel.
+      </p>
+    </div>
+    <button
+      id="fb-load-example-btn"
+      type="button"
+      class="fb-example-chip"
+      (click)="loadTwoLegExample()"
+    >
+      2-leg demo
+    </button>
+  </div>
+
+  <div class="fb-section">
+    <div class="fb-section-head">
+      <span class="fb-step-badge">1</span>
+      <span class="fb-section-label">Your booked flights</span>
+      <span class="fb-leg-count tabular-nums">{{ legs().length }} / 6</span>
+    </div>
+
+    <div class="fb-legs">
+      @for (leg of legs(); track leg.id; let i = $index) {
+        <div class="fb-leg-card">
+          <div class="fb-leg-top">
+            <span class="fb-leg-tag">Leg {{ i + 1 }}</span>
+            <div class="fb-fn-row">
+              <input
+                [id]="'fb-fn-' + i"
+                type="text"
+                class="fb-fn-input"
+                placeholder="Flight # (e.g. LX 87)"
+                [value]="leg.flightNumber"
+                (input)="onTextInput(leg.id, 'flightNumber', $event)"
+              />
+              <button
+                [id]="'fb-lookup-' + i"
+                type="button"
+                class="fb-lookup-btn"
+                [disabled]="leg.lookingUp || !leg.flightNumber.trim()"
+                (click)="lookupLeg(leg)"
+              >
+                {{ leg.lookingUp ? '…' : 'Lookup' }}
+              </button>
+            </div>
+            @if (legs().length > 1) {
+              <button
+                type="button"
+                class="fb-remove-btn"
+                aria-label="Remove flight leg"
+                (click)="removeLeg(leg.id)"
+              >
+                <sbb-icon name="cross-small"></sbb-icon>
+              </button>
+            }
+          </div>
+
+          <div class="fb-grid-2">
+            <label class="fb-field">
+              <span>From</span>
+              <select
+                [id]="'fb-dep-' + i"
+                [value]="leg.departureIata"
+                (change)="onTextInput(leg.id, 'departureIata', $event)"
+              >
+                @for (ap of airports(); track ap.iata) {
+                  <option [value]="ap.iata" [selected]="ap.iata === leg.departureIata">
+                    {{ ap.iata }} · {{ ap.city }}
+                  </option>
+                }
+              </select>
+            </label>
+            <label class="fb-field">
+              <span>To</span>
+              <select
+                [id]="'fb-arr-' + i"
+                [value]="leg.arrivalIata"
+                (change)="onTextInput(leg.id, 'arrivalIata', $event)"
+              >
+                @for (ap of airports(); track ap.iata) {
+                  <option [value]="ap.iata" [selected]="ap.iata === leg.arrivalIata">
+                    {{ ap.iata }} · {{ ap.city }}
+                  </option>
+                }
+              </select>
+            </label>
+          </div>
+
+          <div class="fb-grid-3">
+            <label class="fb-field">
+              <span>Date</span>
+              <input
+                [id]="'fb-date-' + i"
+                type="date"
+                class="tabular-nums"
+                [value]="leg.date"
+                (change)="onTextInput(leg.id, 'date', $event)"
+              />
+            </label>
+            <label class="fb-field">
+              <span>Takeoff</span>
+              <input
+                [id]="'fb-time-' + i"
+                type="time"
+                class="tabular-nums"
+                [value]="leg.departureTime"
+                (change)="onTextInput(leg.id, 'departureTime', $event)"
+              />
+            </label>
+            <label class="fb-field">
+              <span>Gate</span>
+              <input
+                [id]="'fb-gate-' + i"
+                type="text"
+                placeholder="C52"
+                [value]="leg.departureGate"
+                (input)="onTextInput(leg.id, 'departureGate', $event)"
+              />
+            </label>
+          </div>
+
+          @if (leg.lookupStatus) {
+            <div class="fb-lookup-note">{{ leg.lookupStatus }}</div>
+          }
+        </div>
+
+        @if (i + 1 < legs().length) {
+          @let lv = layoverAfter(i);
+          <div
+            class="fb-layover-pill"
+            [class.fb-layover-pill--tight]="lv?.status === 'tight' || lv?.status === 'invalid'"
+          >
+            <span class="fb-layover-line" aria-hidden="true"></span>
+            <span class="fb-layover-text">
+              @if (lv) {
+                {{ lv.message }}
+              } @else {
+                Connection at {{ leg.arrivalIata }}
+              }
+            </span>
+          </div>
+        }
+      }
+    </div>
+
+    @if (canAddLeg()) {
+      <button
+        id="fb-add-leg-btn"
+        type="button"
+        class="fb-add-leg-btn"
+        (click)="addLeg()"
+      >
+        + Add connecting flight
+      </button>
+    }
+  </div>
+
+  <div class="fb-section">
+    <div class="fb-section-head">
+      <span class="fb-step-badge">2</span>
+      <span class="fb-section-label">Home &amp; final destination</span>
+    </div>
+
+    <div class="fb-endpoints">
+      <app-location-autocomplete
+        fieldId="fb-origin-input"
+        role="origin"
+        label="Starting from"
+        placeholder="Home, office, or transit stop"
+        [selectedPlace]="origin()"
+        [geoState]="geoState()"
+        (placeSelected)="setOrigin($event)"
+        (cleared)="clearOrigin()"
+        (currentLocationRequested)="useCurrentLocation.emit('origin')"
+      />
+
+      <app-location-autocomplete
+        fieldId="fb-dest-input"
+        role="destination"
+        label="Going to"
+        placeholder="Hotel, neighborhood, or station"
+        [selectedPlace]="destination()"
+        [geoState]="geoState()"
+        (placeSelected)="setDestination($event)"
+        (cleared)="clearDestination()"
+        (currentLocationRequested)="useCurrentLocation.emit('destination')"
+      />
+    </div>
+
+    <div class="fb-prefs">
+      <button
+        type="button"
+        class="fb-pref-chip"
+        [class.fb-pref-chip--on]="hasCheckedBag()"
+        (click)="hasCheckedBag.update(v => !v)"
+      >
+        Checked bag
+      </button>
+      <button
+        type="button"
+        class="fb-pref-chip"
+        [class.fb-pref-chip--on]="trustedTraveler()"
+        (click)="trustedTraveler.update(v => !v)"
+      >
+        NEXUS / FastTrack
+      </button>
+    </div>
+
+    <button
+      id="fb-generate-btn"
+      type="button"
+      class="fb-generate-btn"
+      [disabled]="!canGenerate()"
+      (click)="generateProposals()"
+    >
+      @if (isBuilding()) {
+        <sbb-loading-indicator size="s"></sbb-loading-indicator>
+        <span>Building door-to-door trips…</span>
+      } @else {
+        <span>Generate door-to-door trips</span>
+      }
+    </button>
+
+    @if (buildError(); as err) {
+      <div class="fb-error" role="alert">{{ err }}</div>
+    }
+  </div>
+
+  @if (result(); as res) {
+    <div class="fb-section">
+      <div class="fb-section-head">
+        <span class="fb-step-badge">3</span>
+        <span class="fb-section-label">Proposed door-to-door trips</span>
+        <span class="fb-leg-count tabular-nums">{{ res.itineraries.length }}</span>
+      </div>
+
+      <div class="fb-proposals">
+        @for (trip of res.itineraries; track trip.id) {
+          <article
+            [id]="'fb-proposal-' + trip.id"
+            class="fb-proposal-card"
+            [class.fb-proposal-card--selected]="selectedProposalId() === trip.id"
+            (click)="selectProposal(trip, false)"
+          >
+            <div class="fb-prop-top">
+              <span class="fb-prop-tag">{{ trip.tag || 'Flight Trip' }}</span>
+              <span class="fb-prop-dur tabular-nums">{{ formatDuration(trip.totalDurationSec) }}</span>
+            </div>
+
+            <div class="fb-prop-times tabular-nums">
+              <strong>{{ formatTime(trip.departureTimeIso) }}</strong>
+              <span class="fb-prop-arrow">&rarr;</span>
+              <strong>{{ formatTime(trip.arrivalTimeIso) }}</strong>
+              <span class="fb-prop-summary">{{ trip.summaryTitle }}</span>
+            </div>
+
+            <div class="fb-prop-modes">
+              @for (leg of trip.legs; track leg.id; let last = $last) {
+                <span
+                  class="fb-mode-pill"
+                  [style.background]="leg.mode === 'walk' ? 'var(--bg-subtle)' : leg.color"
+                  [style.color]="leg.mode === 'walk' ? 'var(--ink-primary)' : '#ffffff'"
+                >
+                  <sbb-icon [name]="modeIcon(leg.mode)" class="fb-mode-icon"></sbb-icon>
+                  <span>{{ leg.lineShortName || leg.modeLabel }}</span>
+                </span>
+                @if (!last) {
+                  <span class="fb-mode-sep">&rsaquo;</span>
+                }
+              }
+            </div>
+
+            <div class="fb-prop-actions">
+              <button
+                type="button"
+                class="fb-prop-details-btn"
+                (click)="selectProposal(trip, true); $event.stopPropagation()"
+              >
+                Details
+              </button>
+              <button
+                [id]="'fb-save-btn-' + trip.id"
+                type="button"
+                class="fb-prop-save-btn"
+                [disabled]="savingTrip()"
+                (click)="saveProposal(trip, $event)"
+              >
+                Save Trip
+              </button>
+            </div>
+          </article>
+        }
+      </div>
+    </div>
+  }
+</div>
