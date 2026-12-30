@@ -1,6 +1,8 @@
 pub mod api;
+pub mod auth;
 pub mod cache;
 pub mod cluster;
+pub mod db;
 pub mod engine;
 pub mod flights;
 pub mod loader;
@@ -9,4 +11,5 @@ pub mod regions;
 pub mod ticketing;
 pub mod transfer_patterns;
 pub mod transit_shapes;
+pub mod trips;
 pub mod walk_graph;

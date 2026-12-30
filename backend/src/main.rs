@@ -7,10 +7,13 @@ use clap::Parser;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
-use umstieg_backend::api::build_router;
+use umstieg_backend::api::build_router_with_services;
+use umstieg_backend::auth::{AuthConfig, AuthMode, AuthService};
 use umstieg_backend::cache::RouteCache;
 use umstieg_backend::cluster::{ClusterConfig, ClusterNode};
+use umstieg_backend::db::UserStore;
 use umstieg_backend::engine::{RoutingEngine, load_snapshot_bundle};
+use umstieg_backend::trips::TripService;
 
 #[derive(Parser, Debug)]
 #[command(name = "umstieg-backend", version, about = "HA public transit geo-routing server")]
@@ -71,6 +74,9 @@ struct Args {
 
     #[arg(long, env = "UMSTIEG_SYNC_POLL_SECS", default_value_t = 5)]
     sync_poll_secs: u64,
+
+    #[arg(long, env = "UMSTIEG_DATABASE_URL")]
+    database_url: Option<String>,
 
     #[arg(long, default_value_t = false)]
     build_snapshot_only: bool,
@@ -215,13 +221,34 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         args.hubs,
     ));
 
+    let auth_config = AuthConfig::from_env();
+    let user_store = match args.database_url.as_deref().map(str::trim) {
+        Some(url) if !url.is_empty() && auth_config.mode != AuthMode::Disabled => {
+            match UserStore::connect_and_migrate(url).await {
+                Ok(store) => {
+                    tracing::info!("PostgreSQL user store connected and migrated");
+                    Some(Arc::new(store))
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "PostgreSQL unavailable; running in guest-only mode");
+                    None
+                }
+            }
+        }
+        _ => None,
+    };
+
+    let auth = Arc::new(AuthService::new(auth_config.clone(), user_store.clone()));
+    let trips = Arc::new(TripService::new(user_store, auth_config));
+
     let sync_handle = RoutingEngine::spawn_cluster_sync_watcher(
         engine.clone(),
         Duration::from_secs(args.sync_poll_secs.max(1)),
     );
     let flight_sync_handle = engine.active_snapshot().airports.spawn_background_sync();
+    let watchdog_handle = trips.spawn_watchdog(engine.clone());
 
-    let router = build_router(engine);
+    let router = build_router_with_services(engine, auth, trips);
     let listener = TcpListener::bind(args.http_bind).await?;
     tracing::info!(addr = %args.http_bind, "HTTP API listening");
 
@@ -231,6 +258,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .await?;
 
+    watchdog_handle.abort();
     flight_sync_handle.abort();
     sync_handle.abort();
     cluster.shutdown().await;
