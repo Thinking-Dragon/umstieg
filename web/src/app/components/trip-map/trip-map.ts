@@ -8,7 +8,6 @@ import {
   inject,
   input,
   output,
-  signal,
   untracked,
   viewChild,
 } from '@angular/core';
@@ -24,7 +23,14 @@ import { GoSnapshot } from '../../models/go-navigation.model';
 import { Itinerary, TripLeg } from '../../models/routing.model';
 import { LocationIndexService } from '../../services/location-index.service';
 import { ThemeService } from '../../services/theme.service';
-import { buildUmstiegMapStyle, MapStyleMode } from './map-styles';
+import {
+  CAST_SHADOW_SCALES,
+  buildUmstiegMapStyle,
+  computeShadowVector,
+  computeSolarLight,
+} from './map-styles';
+import { installProceduralMapTextures } from './map-textures';
+import { createSilkBloomShaderLayer } from './silk-bloom-shader';
 
 maplibregl.setWorkerUrl('/maplibre-gl-worker.mjs?v=2');
 
@@ -39,35 +45,27 @@ const SRC_GO_CONNECTOR = 'umstieg-go-connector';
 const SRC_ACCURACY = 'umstieg-gps-accuracy';
 
 const OVERTURE_BUILDING_LAYER_IDS = [
+  'overture-shadow-t1a',
+  'overture-shadow-t1b',
+  'overture-shadow-t2a',
+  'overture-shadow-t2b',
+  'overture-shadow-t3a',
+  'overture-shadow-t3b',
+  'overture-shadow-t4',
+  'overture-shadow-part-a',
+  'overture-shadow-part-b',
   'overture-building-shadow',
+  'overture-building-ink-footprint',
   'overture-building-3d',
+  'overture-building-glass-3d',
   'overture-building-roof',
+  'overture-building-metal-roof',
   'overture-building-part-3d',
+  'overture-building-part-glass-3d',
   'overture-building-part-roof',
 ];
 
-const MAP_MODE_STORAGE_KEY = 'umstieg_map_mode_v1';
-const MAP_TERRAIN_STORAGE_KEY = 'umstieg_map_terrain_v1';
-
 const EMPTY_FC: FeatureCollection = { type: 'FeatureCollection', features: [] };
-
-function loadSavedMapMode(): MapStyleMode {
-  try {
-    const raw = localStorage.getItem(MAP_MODE_STORAGE_KEY);
-    if (raw === 'simple' || raw === 'realistic' || raw === 'satellite') {
-      return raw;
-    }
-  } catch {}
-  return 'realistic';
-}
-
-function loadSavedTerrainEnabled(): boolean {
-  try {
-    return localStorage.getItem(MAP_TERRAIN_STORAGE_KEY) !== 'false';
-  } catch {
-    return true;
-  }
-}
 
 function fmtTime(iso: string): string {
   const match = /^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2}):\d{2}[+-]\d{2}:\d{2}$/.exec(iso);
@@ -149,20 +147,34 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
   readonly locateClicked = output<void>();
   readonly followUserChanged = output<boolean>();
 
-  readonly mapMode = signal<MapStyleMode>(loadSavedMapMode());
-  readonly terrainEnabled = signal<boolean>(loadSavedTerrainEnabled());
-  readonly lod2Active = signal<boolean>(false);
-  readonly lod2Attribution = signal<string | null>(null);
-
   private map: maplibregl.Map | null = null;
   private styleReady = false;
-  private currentStyleKey = '';
+  private currentThemeDark: boolean | null = null;
   private activePopup: maplibregl.Popup | null = null;
   private deckOverlay: { setProps: (props: Record<string, unknown>) => void } | null = null;
   private deckTile3DLayerCtor: (new (props: Record<string, unknown>) => unknown) | null = null;
   private deckTiles3DLoader: unknown = null;
   private deckLoadingPromise: Promise<void> | null = null;
-  private activeLod2Key: string | null = null;
+  private activeLod2Url: string | null = null;
+  private lastSolarCoord: [number, number] | null = null;
+  private routeOverlayCanvas: HTMLCanvasElement | null = null;
+  private routeOverlayCtx: CanvasRenderingContext2D | null = null;
+  private overlayAltLines: Array<{
+    coords: [number, number][];
+    color: string;
+    opacity: number;
+    width: number;
+    isDashed: boolean;
+  }> = [];
+  private overlayRouteLines: Array<{
+    coords: [number, number][];
+    color: string;
+    opacity: number;
+    width: number;
+    isDashed: boolean;
+  }> = [];
+  private overlayStops: [number, number][] = [];
+  private overlayTransfers: [number, number][] = [];
 
   private endpointMarkers: maplibregl.Marker[] = [];
   private routeMarkers: maplibregl.Marker[] = [];
@@ -194,27 +206,13 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
   constructor() {
     effect(() => {
       const dark = this.theme.isDark();
-      const mode = this.mapMode();
-      const terrain = this.terrainEnabled();
-      const regions = this.locationIndex.regions();
-      if (!this.map) {
+      if (!this.map || this.currentThemeDark === dark) {
         return;
       }
-      const nextKey = this.computeStyleKey(dark, mode, terrain, regions);
-      if (this.currentStyleKey === nextKey) {
-        return;
-      }
-      this.currentStyleKey = nextKey;
+      this.currentThemeDark = dark;
       this.styleReady = false;
-      this.map.setStyle(
-        buildUmstiegMapStyle({
-          isDark: dark,
-          mode,
-          regions,
-          terrainEnabled: terrain,
-          lod2Active: false,
-        }),
-      );
+      const c = this.map.getCenter();
+      this.map.setStyle(buildUmstiegMapStyle(dark, c.lat, c.lng));
     });
 
     effect(() => {
@@ -286,65 +284,15 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     });
   }
 
-  setMapMode(mode: MapStyleMode): void {
-    if (this.mapMode() === mode) {
-      return;
-    }
-    this.mapMode.set(mode);
-    try {
-      localStorage.setItem(MAP_MODE_STORAGE_KEY, mode);
-    } catch {}
-    if (this.map && !this.goSnapshot()?.active) {
-      if (mode !== 'simple' && this.map.getPitch() < 20 && this.map.getZoom() >= 10) {
-        this.map.easeTo({ pitch: 48, duration: 500 });
-      } else if (mode === 'simple' && this.map.getPitch() > 0) {
-        this.map.easeTo({ pitch: 0, duration: 400 });
-      }
-    }
-  }
-
-  toggleTerrain(): void {
-    const next = !this.terrainEnabled();
-    this.terrainEnabled.set(next);
-    try {
-      localStorage.setItem(MAP_TERRAIN_STORAGE_KEY, next ? 'true' : 'false');
-    } catch {}
-  }
-
-  private computeStyleKey(
-    isDark: boolean,
-    mode: MapStyleMode,
-    terrainEnabled: boolean,
-    regions: RegionConfig[],
-  ): string {
-    const aerialIds =
-      mode === 'satellite'
-        ? regions
-            .filter((r) => Boolean(r.aerialImagery))
-            .map((r) => r.id)
-            .join(',')
-        : '';
-    return `${isDark ? 1 : 0}|${mode}|${terrainEnabled ? 1 : 0}|${aerialIds}`;
-  }
-
   ngAfterViewInit(): void {
     const el = this.mapContainer().nativeElement;
     const dark = this.theme.isDark();
-    const mode = this.mapMode();
-    const terrain = this.terrainEnabled();
-    const regions = this.locationIndex.regions();
-    this.currentStyleKey = this.computeStyleKey(dark, mode, terrain, regions);
+    this.currentThemeDark = dark;
     const initCenter = this.defaultCenter();
 
     this.map = new maplibregl.Map({
       container: el,
-      style: buildUmstiegMapStyle({
-        isDark: dark,
-        mode,
-        regions,
-        terrainEnabled: terrain,
-        lod2Active: false,
-      }),
+      style: buildUmstiegMapStyle(dark, initCenter[0], initCenter[1]),
       center: [initCenter[1], initCenter[0]],
       zoom: this.defaultZoom(),
       pitch: 0,
@@ -358,6 +306,23 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
       },
     });
 
+    this.initRouteOverlayCanvas();
+
+    this.map.on('render', () => {
+      this.drawRouteOverlay();
+    });
+
+    this.map.on('resize', () => {
+      this.resizeRouteOverlay();
+      this.drawRouteOverlay();
+    });
+
+    this.map.on('styleimagemissing', () => {
+      if (this.map) {
+        installProceduralMapTextures(this.map, this.theme.isDark());
+      }
+    });
+
     this.map.on('error', (e) => {
       const msg = String(e.error?.message ?? '');
       if (msg.includes('AbortError') || msg.includes('Failed to fetch')) {
@@ -367,8 +332,12 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     });
 
     this.map.on('style.load', () => {
+      if (this.map) {
+        installProceduralMapTextures(this.map, this.theme.isDark());
+      }
       this.styleReady = true;
       this.installCustomLayers();
+      this.syncSolarLighting(true);
       this.renderGps(this.geoState(), this.goSnapshot()?.active ?? false);
       this.renderEndpoints(
         this.origin(),
@@ -386,6 +355,7 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     });
 
     this.map.on('moveend', () => {
+      this.syncSolarLighting(false);
       void this.syncLod2Overlay();
     });
 
@@ -414,6 +384,9 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     this.goBeaconMarker?.remove();
     this.goTargetMarker?.remove();
     this.activePopup?.remove();
+    this.routeOverlayCanvas?.remove();
+    this.routeOverlayCanvas = null;
+    this.routeOverlayCtx = null;
     if (this.map && this.deckOverlay) {
       try {
         this.map.removeControl(this.deckOverlay as unknown as maplibregl.IControl);
@@ -422,6 +395,213 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     this.deckOverlay = null;
     this.map?.remove();
     this.map = null;
+  }
+
+  private initRouteOverlayCanvas(): void {
+    if (!this.map) return;
+    const canvas = document.createElement('canvas');
+    canvas.style.position = 'absolute';
+    canvas.style.inset = '0';
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
+    canvas.style.pointerEvents = 'none';
+    this.map.getCanvasContainer().appendChild(canvas);
+    this.routeOverlayCanvas = canvas;
+    this.routeOverlayCtx = canvas.getContext('2d');
+    this.resizeRouteOverlay();
+  }
+
+  private resizeRouteOverlay(): void {
+    if (!this.map || !this.routeOverlayCanvas) return;
+    const container = this.map.getContainer();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = Math.max(1, container.clientWidth);
+    const h = Math.max(1, container.clientHeight);
+    const targetW = Math.round(w * dpr);
+    const targetH = Math.round(h * dpr);
+    if (this.routeOverlayCanvas.width !== targetW || this.routeOverlayCanvas.height !== targetH) {
+      this.routeOverlayCanvas.width = targetW;
+      this.routeOverlayCanvas.height = targetH;
+    }
+  }
+
+  private traceProjectedPolyline(
+    ctx: CanvasRenderingContext2D,
+    coords: [number, number][],
+    w: number,
+    h: number,
+  ): boolean {
+    if (!this.map || coords.length < 2) return false;
+    const limitW = w * 3.5;
+    const limitH = h * 3.5;
+    let started = false;
+    let hasSegment = false;
+    ctx.beginPath();
+    for (let i = 0; i < coords.length; i++) {
+      const pt = this.map.project(coords[i]);
+      const valid =
+        Number.isFinite(pt.x) &&
+        Number.isFinite(pt.y) &&
+        Math.abs(pt.x) < limitW &&
+        Math.abs(pt.y) < limitH;
+      if (!valid) {
+        started = false;
+        continue;
+      }
+      if (!started) {
+        ctx.moveTo(pt.x, pt.y);
+        started = true;
+      } else {
+        ctx.lineTo(pt.x, pt.y);
+        hasSegment = true;
+      }
+    }
+    return hasSegment;
+  }
+
+  private drawRouteOverlay(): void {
+    const canvas = this.routeOverlayCanvas;
+    const ctx = this.routeOverlayCtx;
+    if (!this.map || !canvas || !ctx) return;
+
+    this.resizeRouteOverlay();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = canvas.width / dpr;
+    const h = canvas.height / dpr;
+
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+
+    if (
+      this.overlayAltLines.length === 0 &&
+      this.overlayRouteLines.length === 0 &&
+      this.overlayStops.length === 0 &&
+      this.overlayTransfers.length === 0
+    ) {
+      ctx.restore();
+      return;
+    }
+
+    const dark = this.theme.isDark();
+    const casingColor = dark ? '#0b1220' : '#ffffff';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    const isOverview = this.overlayRouteLines.length === 0;
+    for (const alt of this.overlayAltLines) {
+      if (!this.traceProjectedPolyline(ctx, alt.coords, w, h)) continue;
+      const coreWidth = isOverview ? alt.width + 1.4 : alt.width + 0.4;
+      const outerWidth = isOverview ? coreWidth + 5.2 : coreWidth + 3.8;
+
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = isOverview ? 0.92 : Math.min(0.68, alt.opacity * 0.95);
+      if (isOverview) {
+        ctx.shadowColor = dark ? 'rgba(0, 0, 0, 0.65)' : 'rgba(15, 23, 42, 0.3)';
+        ctx.shadowBlur = 7;
+        ctx.shadowOffsetY = 2;
+      }
+      ctx.strokeStyle = casingColor;
+      ctx.lineWidth = outerWidth;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.setLineDash(alt.isDashed ? [1, 9] : []);
+      ctx.globalAlpha = isOverview ? 0.92 : Math.min(0.76, alt.opacity);
+      ctx.strokeStyle = alt.color;
+      ctx.lineWidth = coreWidth;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    for (const line of this.overlayRouteLines) {
+      if (!this.traceProjectedPolyline(ctx, line.coords, w, h)) continue;
+      const coreWidth = line.isDashed ? line.width + 1.2 : line.width + 1.4;
+      const outerWidth = line.isDashed ? coreWidth + 5.5 : coreWidth + 6.0;
+
+      ctx.save();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = Math.min(0.96, line.opacity);
+      ctx.shadowColor = dark ? 'rgba(0, 0, 0, 0.72)' : 'rgba(15, 23, 42, 0.36)';
+      ctx.shadowBlur = 9;
+      ctx.shadowOffsetX = 0;
+      ctx.shadowOffsetY = 3;
+      ctx.strokeStyle = casingColor;
+      ctx.lineWidth = outerWidth;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.setLineDash(line.isDashed ? [1, 10] : []);
+      ctx.globalAlpha = Math.min(0.96, line.opacity);
+      ctx.strokeStyle = line.color;
+      ctx.lineWidth = coreWidth;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
+    for (const coord of this.overlayStops) {
+      const pt = this.map.project(coord);
+      if (pt.x < -20 || pt.x > w + 20 || pt.y < -20 || pt.y > h + 20) continue;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 4.5, 0, Math.PI * 2);
+      ctx.fillStyle = dark ? '#182132' : '#ffffff';
+      ctx.fill();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = dark ? '#e2e8f0' : '#334155';
+      ctx.stroke();
+    }
+
+    for (const coord of this.overlayTransfers) {
+      const pt = this.map.project(coord);
+      if (pt.x < -20 || pt.x > w + 20 || pt.y < -20 || pt.y > h + 20) continue;
+      ctx.save();
+      ctx.shadowColor = dark ? 'rgba(0, 0, 0, 0.65)' : 'rgba(15, 23, 42, 0.32)';
+      ctx.shadowBlur = 6;
+      ctx.shadowOffsetY = 2;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 7.5, 0, Math.PI * 2);
+      ctx.fillStyle = dark ? '#182132' : '#ffffff';
+      ctx.fill();
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = dark ? '#f8fafc' : '#1e293b';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
+  private syncSolarLighting(force: boolean): void {
+    if (!this.map || !this.styleReady) {
+      return;
+    }
+    const c = this.map.getCenter();
+    if (
+      !force &&
+      this.lastSolarCoord &&
+      Math.abs(c.lat - this.lastSolarCoord[0]) < 1 &&
+      Math.abs(c.lng - this.lastSolarCoord[1]) < 1
+    ) {
+      return;
+    }
+    this.lastSolarCoord = [c.lat, c.lng];
+    const light = computeSolarLight(this.theme.isDark(), c.lat, c.lng);
+    this.map.setLight(light);
+
+    const [sx, sy] = computeShadowVector(c.lat, c.lng);
+    for (const [id, mult] of CAST_SHADOW_SCALES) {
+      if (this.map.getLayer(id)) {
+        this.map.setPaintProperty(id, 'fill-translate', [
+          Number((sx * mult).toFixed(2)),
+          Number((sy * mult).toFixed(2)),
+        ]);
+      }
+    }
   }
 
   private findLod2Region(lat: number, lon: number, zoom: number): RegionConfig | null {
@@ -481,33 +661,21 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     if (!this.map || !this.styleReady) {
       return;
     }
-    const mode = this.mapMode();
-    if (mode === 'simple') {
-      if (this.activeLod2Key !== null) {
-        this.deckOverlay?.setProps({ layers: [] });
-        this.activeLod2Key = null;
-        this.lod2Active.set(false);
-        this.lod2Attribution.set(null);
-      }
-      return;
-    }
 
     const center = this.map.getCenter();
     const zoom = this.map.getZoom();
     const region = this.findLod2Region(center.lat, center.lng, zoom);
     if (!region?.tiles3d) {
-      if (this.activeLod2Key !== null) {
+      if (this.activeLod2Url !== null) {
         this.deckOverlay?.setProps({ layers: [] });
-        this.activeLod2Key = null;
-        this.lod2Active.set(false);
-        this.lod2Attribution.set(null);
+        this.activeLod2Url = null;
         this.setOvertureBuildingVisibility(true);
       }
       return;
     }
 
-    const key = `${region.tiles3d.url}|${mode}`;
-    if (this.activeLod2Key === key) {
+    const url = region.tiles3d.url;
+    if (this.activeLod2Url === url) {
       return;
     }
 
@@ -521,23 +689,21 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
       return;
     }
 
-    this.activeLod2Key = key;
-    this.lod2Active.set(true);
-    this.lod2Attribution.set(region.tiles3d.attribution);
+    this.activeLod2Url = url;
 
     const layer = new this.deckTile3DLayerCtor({
       id: `umstieg-lod2-${region.id}`,
-      data: region.tiles3d.url,
+      data: url,
       loader: this.deckTiles3DLoader,
       loadOptions: {
         '3d-tiles': {
           isTileset: true,
         },
       },
-      opacity: mode === 'satellite' ? 0.78 : 0.96,
+      opacity: 0.96,
       pickable: false,
       onTileLoad: () => {
-        if (this.activeLod2Key === key) {
+        if (this.activeLod2Url === url) {
           this.setOvertureBuildingVisibility(false);
         }
       },
@@ -610,6 +776,13 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     const map = this.map;
     const dark = this.theme.isDark();
     const casingColor = dark ? '#111524' : '#ffffff';
+
+    if (map.getLayer('water-label') && !map.getLayer('umstieg-silk-bloom-shader')) {
+      map.addLayer(
+        createSilkBloomShaderLayer(() => this.theme.isDark()),
+        'water-label',
+      );
+    }
 
     map.addSource(SRC_ACCURACY, { type: 'geojson', data: EMPTY_FC });
     map.addSource(SRC_ALT, { type: 'geojson', data: EMPTY_FC });
@@ -1217,10 +1390,15 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
 
     if (itineraries.length === 0 && !selected) {
       this.lastFittedKey = null;
+      this.overlayAltLines = [];
+      this.overlayRouteLines = [];
+      this.overlayStops = [];
+      this.overlayTransfers = [];
       this.setGeoJson(SRC_ALT, EMPTY_FC);
       this.setGeoJson(SRC_ROUTE, EMPTY_FC);
       this.setGeoJson(SRC_STOPS, EMPTY_FC);
       this.setGeoJson(SRC_TRANSFERS, EMPTY_FC);
+      this.drawRouteOverlay();
       return;
     }
 
@@ -1228,6 +1406,7 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     const goActive = goSnap?.active ?? false;
 
     const altFeatures: Feature<LineString>[] = [];
+    const nextAltOverlay: typeof this.overlayAltLines = [];
     const alternatives = goActive
       ? []
       : itineraries.filter((it) => !selected || it.id !== selected.id);
@@ -1252,13 +1431,15 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
     for (let idx = 0; idx < alternatives.length; idx++) {
       const alt = alternatives[idx];
       this.altById.set(alt.id, alt);
-      const baseOpacity = selected ? (dark ? 0.44 : 0.38) : dark ? 0.56 : 0.48;
-      const casingOpacity = selected ? 0.42 : 0.58;
+      const baseOpacity = selected ? (dark ? 0.48 : 0.42) : dark ? 0.62 : 0.54;
+      const casingOpacity = selected ? 0.45 : 0.6;
 
       for (const leg of alt.legs) {
         if (leg.geometry.length < 2) continue;
         const strokeColor =
-          leg.mode === 'walk' && dark ? '#94a3b8' : leg.color;
+          leg.mode === 'walk' ? (dark ? '#93c5fd' : '#3b82f6') : leg.color;
+        const coords: [number, number][] = leg.geometry.map(([la, lo]) => [lo, la]);
+        const width = leg.isDashed ? 3 : 4.5;
         altFeatures.push({
           type: 'Feature',
           properties: {
@@ -1266,14 +1447,21 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
             color: strokeColor,
             opacity: baseOpacity,
             casingOpacity,
-            width: leg.isDashed ? 2.75 : 4.25,
-            casingWidth: leg.isDashed ? 5 : 7,
+            width,
+            casingWidth: leg.isDashed ? 5.5 : 7.5,
             isDashed: Boolean(leg.isDashed),
           },
           geometry: {
             type: 'LineString',
-            coordinates: leg.geometry.map(([la, lo]) => [lo, la]),
+            coordinates: coords,
           },
+        });
+        nextAltOverlay.push({
+          coords,
+          color: strokeColor,
+          opacity: baseOpacity,
+          width,
+          isDashed: Boolean(leg.isDashed),
         });
       }
 
@@ -1315,11 +1503,15 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
         }
       }
     }
+    this.overlayAltLines = nextAltOverlay;
     this.setGeoJson(SRC_ALT, { type: 'FeatureCollection', features: altFeatures });
 
     const routeFeatures: Feature<LineString>[] = [];
     const stopFeatures: Feature<Point>[] = [];
     const transferFeatures: Feature<Point>[] = [];
+    const nextRouteOverlay: typeof this.overlayRouteLines = [];
+    const nextStopsOverlay: [number, number][] = [];
+    const nextTransfersOverlay: [number, number][] = [];
 
     if (selected) {
       for (let legIdx = 0; legIdx < selected.legs.length; legIdx++) {
@@ -1357,25 +1549,36 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
           ? dark
             ? '#64748b'
             : '#94a3b8'
-          : leg.mode === 'walk' && dark
-            ? '#cbd5e1'
+          : leg.mode === 'walk'
+            ? dark
+              ? '#60a5fa'
+              : '#2563eb'
             : leg.color;
+        const opacity = isGoDone ? 0.36 : dimmed ? 0.55 : 0.98;
+        const width = leg.isDashed ? (isFocused ? 5.2 : 4.2) : isFocused ? 8.0 : 6.2;
 
         routeFeatures.push({
           type: 'Feature',
           properties: {
             legId: leg.id,
             color: strokeColor,
-            opacity: isGoDone ? 0.36 : dimmed ? 0.55 : 0.98,
+            opacity,
             casingOpacity: isGoDone ? 0.35 : dimmed ? 0.55 : 0.95,
-            width: leg.isDashed ? (isFocused ? 5 : 3.75) : isFocused ? 7.5 : 5.5,
-            casingWidth: leg.isDashed ? 7.5 : isFocused ? 12 : 9,
+            width,
+            casingWidth: leg.isDashed ? 8.5 : isFocused ? 13.5 : 10.5,
             isDashed: Boolean(leg.isDashed),
           },
           geometry: {
             type: 'LineString',
             coordinates: coords,
           },
+        });
+        nextRouteOverlay.push({
+          coords,
+          color: strokeColor,
+          opacity,
+          width,
+          isDashed: Boolean(leg.isDashed),
         });
 
         if (leg.mode !== 'walk' && leg.mode !== 'airport_process' && leg.lineShortName && leg.distanceM >= 1500) {
@@ -1433,6 +1636,7 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
         }
 
         for (const stop of leg.intermediateStops) {
+          nextStopsOverlay.push([stop.lon, stop.lat]);
           stopFeatures.push({
             type: 'Feature',
             properties: {
@@ -1448,6 +1652,7 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
       }
 
       for (const xfer of selected.transfers) {
+        nextTransfersOverlay.push([xfer.lon, xfer.lat]);
         const plInfo =
           xfer.fromPlatform && xfer.toPlatform
             ? ` (${xfer.fromPlatform} → ${xfer.toPlatform})`
@@ -1465,12 +1670,16 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
         });
       }
 
+      this.overlayRouteLines = nextRouteOverlay;
+      this.overlayStops = nextStopsOverlay;
+      this.overlayTransfers = nextTransfersOverlay;
       this.setGeoJson(SRC_ROUTE, { type: 'FeatureCollection', features: routeFeatures });
       this.setGeoJson(SRC_STOPS, { type: 'FeatureCollection', features: stopFeatures });
       this.setGeoJson(SRC_TRANSFERS, {
         type: 'FeatureCollection',
         features: transferFeatures,
       });
+      this.drawRouteOverlay();
 
       if (
         goActive &&
@@ -1493,9 +1702,13 @@ export class TripMapComponent implements AfterViewInit, OnDestroy {
         }
       }
     } else {
+      this.overlayRouteLines = [];
+      this.overlayStops = [];
+      this.overlayTransfers = [];
       this.setGeoJson(SRC_ROUTE, EMPTY_FC);
       this.setGeoJson(SRC_STOPS, EMPTY_FC);
       this.setGeoJson(SRC_TRANSFERS, EMPTY_FC);
+      this.drawRouteOverlay();
       const fitKey = `all:${itineraries.map((it) => it.id).join(',')}`;
       if (this.lastFittedKey !== fitKey) {
         this.lastFittedKey = fitKey;
