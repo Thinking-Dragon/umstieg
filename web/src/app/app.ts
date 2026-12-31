@@ -40,7 +40,6 @@ import {
 import { SavedFlightLegRecord, SavedTripRecord } from './models/account.model';
 import { RegionPreset, SelectedPlace } from './models/location.model';
 import {
-  FlightModePreference,
   FlightQueryOptions,
   Itinerary,
   LegMode,
@@ -211,7 +210,6 @@ export class App implements OnInit, OnDestroy {
   readonly isMobilePortrait = signal<boolean>(false);
   readonly sheetTall = signal<boolean>(false);
 
-  readonly flightMode = signal<FlightModePreference>('auto');
   readonly hasCheckedBag = signal<boolean>(false);
   readonly trustedTraveler = signal<boolean>(false);
   readonly flightDrawerOpen = signal<boolean>(false);
@@ -354,7 +352,6 @@ export class App implements OnInit, OnDestroy {
       const dest = this.destination();
       const depDate = this.departureDate();
       const depTime = this.departureTime();
-      const fMode = this.flightMode();
       const checkedBag = this.hasCheckedBag();
       const trusted = this.trustedTraveler();
       const uf = this.userFlight();
@@ -402,7 +399,7 @@ export class App implements OnInit, OnDestroy {
         );
 
       const flightOptions: FlightQueryOptions = {
-        mode: fMode,
+        mode: 'auto',
         hasCheckedBag: checkedBag,
         trustedTraveler: trusted,
         userFlight: uf ?? undefined,
@@ -942,14 +939,6 @@ export class App implements OnInit, OnDestroy {
     }
   }
 
-  setFlightMode(mode: FlightModePreference): void {
-    this.flightMode.set(mode);
-    if (mode === 'off') {
-      this.userFlight.set(null);
-      this.flightDrawerOpen.set(false);
-    }
-  }
-
   toggleCheckedBag(): void {
     this.hasCheckedBag.update((v) => !v);
   }
@@ -1009,7 +998,6 @@ export class App implements OnInit, OnDestroy {
       this.draftFlightTime() || this.departureTime(),
       depAp?.timezone,
     );
-    this.flightMode.set('prefer');
     this.userFlight.set({
       departureIata: depCode,
       arrivalIata: arrCode,
@@ -1029,7 +1017,6 @@ export class App implements OnInit, OnDestroy {
 
   onGatePinned(pin: GatePinRequest): void {
     const existing = this.userFlight();
-    this.flightMode.set('prefer');
     this.userFlight.set({
       departureIata: pin.departureIata,
       arrivalIata: pin.arrivalIata,

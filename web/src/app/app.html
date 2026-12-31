@@ -234,20 +234,6 @@
             <sbb-icon name="airplane-small" class="section-tab-icon"></sbb-icon>
             <span>Flights</span>
           </button>
-          @if (auth.authConfig().mode !== 'disabled') {
-            <button
-              id="nav-tab-account"
-              type="button"
-              role="tab"
-              class="section-tab"
-              [class.section-tab--active]="activeSection() === 'account'"
-              [attr.aria-selected]="activeSection() === 'account'"
-              (click)="setSection('account')"
-            >
-              <sbb-icon name="user-small" class="section-tab-icon"></sbb-icon>
-              <span>{{ auth.isAuthenticated() ? 'Account' : 'Sign in' }}</span>
-            </button>
-          }
         </nav>
       }
 
@@ -407,37 +393,6 @@
         </div>
 
         <div class="flight-bar">
-          <div class="flight-mode-group" role="group" aria-label="Flight routing mode">
-            <button
-              id="flight-mode-auto"
-              type="button"
-              class="flight-mode-btn"
-              [class.flight-mode-btn--active]="flightMode() === 'auto'"
-              (click)="setFlightMode('auto')"
-            >
-              Auto
-            </button>
-            <button
-              id="flight-mode-off"
-              type="button"
-              class="flight-mode-btn"
-              [class.flight-mode-btn--active]="flightMode() === 'off'"
-              (click)="setFlightMode('off')"
-            >
-              Ground
-            </button>
-            <button
-              id="flight-mode-prefer"
-              type="button"
-              class="flight-mode-btn"
-              [class.flight-mode-btn--active]="flightMode() === 'prefer'"
-              (click)="setFlightMode('prefer')"
-            >
-              <sbb-icon name="airplane-small" class="flight-btn-icon"></sbb-icon>
-              <span>Flights</span>
-            </button>
-          </div>
-
           <button
             id="my-flight-toggle-btn"
             type="button"
