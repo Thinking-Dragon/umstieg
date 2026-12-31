@@ -57,7 +57,7 @@
       "tiles3d": {
         "url": "https://3d.geo.admin.ch/ch.swisstopo.swissbuildings3d.3d/v1/tileset.json",
         "attribution": "© swisstopo swissBUILDINGS3D",
-        "minZoom": 15
+        "minZoom": 14.5
       }
     },
     {
